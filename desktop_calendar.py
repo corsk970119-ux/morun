@@ -113,8 +113,20 @@ def load_json(path: Path, default):
 
 
 def load_config() -> dict:
-    if not CONFIG_PATH.exists() and EXAMPLE_CONFIG_PATH.exists():
-        shutil.copy(EXAMPLE_CONFIG_PATH, CONFIG_PATH)
+    if not CONFIG_PATH.exists():
+        try:
+            if EXAMPLE_CONFIG_PATH.exists():
+                shutil.copy(EXAMPLE_CONFIG_PATH, CONFIG_PATH)
+            else:  # exe 만 따로 받은 경우에도 설정 파일을 만들어 줌
+                starter = dict(DEFAULT_CONFIG)
+                starter["calendars"] = [{
+                    "name": "내 캘린더",
+                    "url": "여기에 구글 캘린더 비공개 iCal 주소를 붙여 넣으세요",
+                    "color": "#8ab4f8",
+                }]
+                CONFIG_PATH.write_text(json.dumps(starter, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError:
+            pass
     cfg = dict(DEFAULT_CONFIG)
     cfg.update(load_json(CONFIG_PATH, {}))
     return cfg
