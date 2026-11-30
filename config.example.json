@@ -1,0 +1,20 @@
+{
+  "calendars": [
+    {
+      "name": "내 캘린더",
+      "url": "여기에 구글 캘린더 비공개 iCal 주소를 붙여 넣으세요",
+      "color": "#8ab4f8"
+    }
+  ],
+  "days_ahead": 14,
+  "refresh_minutes": 10,
+  "width": 330,
+  "height": 560,
+  "opacity": 0.92,
+  "always_on_top": false,
+  "show_month": true,
+  "show_location": true,
+  "theme": "dark",
+  "font": "Malgun Gothic",
+  "font_size": 10
+}

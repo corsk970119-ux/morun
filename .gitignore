@@ -1,0 +1,6 @@
+config.json
+window_state.json
+__pycache__/
+build/
+dist/
+*.spec
