@@ -242,7 +242,9 @@ class CalendarWidget:
         r.attributes("-alpha", float(self.cfg.get("opacity", 0.92)))
         r.attributes("-topmost", self.always_on_top)
 
-        w, h = int(self.cfg["width"]), int(self.cfg["height"])
+        # 화면 배율(125%, 150% …)이면 글꼴이 커지므로 창 크기도 같은 비율로 키움
+        scale = max(1.0, r.winfo_fpixels("1i") / 96.0)
+        w, h = round(int(self.cfg["width"]) * scale), round(int(self.cfg["height"]) * scale)
         sw, sh = r.winfo_screenwidth(), r.winfo_screenheight()
         x = self.state.get("x", sw - w - 30)
         y = self.state.get("y", 40)
@@ -372,7 +374,10 @@ class CalendarWidget:
     def _reload(self):
         self._save_state()
         args = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).resolve())]
-        subprocess.Popen(args, cwd=str(APP_DIR))
+        # onefile exe 는 자식 프로세스가 부모의 임시 폴더(_MEI…)를 같이 쓰는데, 부모가 꺼지면서
+        # 그 폴더를 지워 버림. 새 인스턴스가 자기 임시 폴더를 따로 풀도록 PyInstaller 에 알려 줌.
+        env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+        subprocess.Popen(args, cwd=str(APP_DIR), env=env)
         self.root.destroy()
 
     def _save_state(self):
