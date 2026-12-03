@@ -7,6 +7,7 @@ const { Config } = require('./config');
 const { GoogleCalendar } = require('./google');
 const { DemoCalendar } = require('./demo');
 const win32 = require('./win32');
+const updater = require('./updater');
 
 const argv = process.argv.slice(1);
 const hasFlag = (name) => argv.includes('--' + name);
@@ -22,6 +23,7 @@ const SIZES = { quarter: 1 / 4, third: 1 / 3, half: 1 / 2 };
 const ICON_PATH = path.join(__dirname, '..', '..', 'build', 'icon.png');
 
 const smokeDir = flagValue('smoke'); // 자동 점검 모드: 결과를 이 폴더에 남기고 종료
+const smokeUpdate = hasFlag('smoke-update'); // 자동 점검: 업데이트를 받아 설치까지 해 본다
 const forceDemo = hasFlag('demo') || !!smokeDir;
 
 if (smokeDir) {
@@ -84,6 +86,8 @@ function publicState() {
       side: config.get('side'),
       size: config.get('size'),
       autoLaunch: !!config.get('autoLaunch'),
+      opacity: Number(config.get('opacity')) || 0.76,
+      colorBy: config.get('colorBy') === 'calendar' ? 'calendar' : 'type',
       hiddenCalendars: config.get('hiddenCalendars') || [],
       defaultCalendarId: config.get('defaultCalendarId'),
     },
@@ -94,6 +98,7 @@ function publicState() {
     hasSecret: !!config.getSecret('clientSecret'),
     email: config.get('email') || '',
     version: app.getVersion(),
+    updateReady: updater.status().readyVersion,
     packaged: app.isPackaged,
     platform: process.platform,
   };
@@ -134,7 +139,8 @@ function createWindow() {
     skipTaskbar: false,
     hasShadow: false,
     roundedCorners: false,
-    backgroundColor: '#0f141c',
+    transparent: true, // 반투명 패널: 창 바탕은 투명하게 두고 화면 쪽에서 색을 칠한다
+    backgroundColor: '#00000000',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -312,6 +318,9 @@ function trayMenu() {
       click: (item) => applySettings({ autoLaunch: item.checked }),
     },
     { type: 'separator' },
+    ...(updater.status().readyVersion
+      ? [{ label: `새 버전 ${updater.status().readyVersion} 설치하고 다시 시작`, click: () => updater.install(true) }]
+      : [{ label: '업데이트 확인', enabled: app.isPackaged, click: () => checkUpdate(true) }]),
     { label: '종료', click: () => quit() },
   ]);
 }
@@ -354,12 +363,40 @@ function setJumpList() {
   }
 }
 
+// ── 업데이트 ────────────────────────────────────────────
+async function checkUpdate(announce) {
+  const r = await updater.check();
+  refreshTray();
+  if (!announce) return r;
+  const text =
+    r.status === 'ready' ? `새 버전 ${r.version}을 받아 뒀어요.`
+    : r.status === 'downloading' ? `새 버전 ${r.version}을 받는 중이에요. 다 받으면 알려 드릴게요.`
+    : r.status === 'latest' ? `지금 버전(${r.current})이 최신이에요.`
+    : r.status === 'error' ? r.message
+    : '설치본에서만 업데이트를 확인할 수 있어요.';
+  showPanel();
+  send({ type: 'toast', text, error: r.status === 'error' });
+  return r;
+}
+
+function startUpdater() {
+  const ok = updater.init((version) => {
+    refreshTray();
+    send({ type: 'update', version });
+  });
+  if (!ok || smokeDir) return;
+  setTimeout(() => checkUpdate(false), 20 * 1000);
+  setInterval(() => checkUpdate(false), 4 * 60 * 60 * 1000);
+}
+
 // ── 설정 ────────────────────────────────────────────────
 function applySettings(patch) {
   const allowed = {};
   if (patch.side === 'left' || patch.side === 'right') allowed.side = patch.side;
   if (patch.size in SIZES) allowed.size = patch.size;
   if (typeof patch.autoLaunch === 'boolean') allowed.autoLaunch = patch.autoLaunch;
+  if (typeof patch.opacity === 'number' && isFinite(patch.opacity)) allowed.opacity = Math.max(0.4, Math.min(1, patch.opacity));
+  if (patch.colorBy === 'type' || patch.colorBy === 'calendar') allowed.colorBy = patch.colorBy;
   if (Array.isArray(patch.hiddenCalendars)) allowed.hiddenCalendars = patch.hiddenCalendars.map(String);
   if ('defaultCalendarId' in patch) allowed.defaultCalendarId = patch.defaultCalendarId ? String(patch.defaultCalendarId) : null;
   config.set(allowed);
@@ -422,6 +459,8 @@ function registerIpc() {
     return publicState();
   });
   handle('settings:set', (patch) => applySettings(patch || {}));
+  handle('update:check', () => updater.check());
+  ipcMain.on('update:install', () => updater.install(true));
 
   ipcMain.on('app:setIcon', (_e, { small, large }) => {
     try {
@@ -447,12 +486,30 @@ function onRendererReady() {
     watchShowDesktop();
   }
   refreshTray();
-  if (smokeDir) runSmoke().catch((e) => finishSmoke({ error: String((e && e.stack) || e) }));
+  if (smokeDir && smokeUpdate) runSmokeUpdate().catch((e) => finishSmoke({ error: String((e && e.stack) || e) }));
+  else if (smokeDir) runSmoke().catch((e) => finishSmoke({ error: String((e && e.stack) || e) }));
 }
 
 // ── 자동 점검(--smoke=폴더) ─────────────────────────────
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let smokeResult = {};
+
+// 업데이트 점검: 릴리스의 새 버전을 받아 조용히 설치하고 끝낸다 (설치본에서만 의미가 있다)
+async function runSmokeUpdate() {
+  const from = app.getVersion();
+  const write = (obj) => fs.writeFileSync(path.join(smokeDir, 'update.json'), JSON.stringify(Object.assign({ from }, obj), null, 2));
+  const first = await updater.check();
+  write({ phase: 'checked', check: first });
+  if (first.status !== 'downloading' && first.status !== 'ready') {
+    await sleep(1000);
+    return quit();
+  }
+  for (let i = 0; i < 300 && !updater.status().readyVersion; i++) await sleep(1000);
+  const ready = updater.status().readyVersion;
+  write({ phase: ready ? 'downloaded' : 'timeout', check: first, to: ready, status: updater.status() });
+  if (ready) updater.install(false);
+  else quit();
+}
 
 async function runSmoke() {
   const text = (flagValue('smoke-text') || '').replace(/_/g, ' ');
@@ -475,6 +532,8 @@ async function runSmoke() {
     pinResult: pin(),
     zOrder: win32.zOrder(win),
     probe: !!probe,
+    version: app.getVersion(),
+    updater: updater.status(),
   };
   const shot = await win.webContents.capturePage();
   fs.writeFileSync(path.join(smokeDir, 'window.png'), shot.toPNG());
@@ -488,6 +547,9 @@ async function runSmoke() {
   smokeResult.shownAfterShow = isShown();
   smokeResult.boundsAfterShow = win.getBounds();
   smokeResult.zOrderAfterShow = win32.zOrder(win);
+
+  // 업데이트 서버(릴리스)를 읽을 수 있는지
+  smokeResult.updateCheck = await updater.check();
 
   // 바깥에서 바탕화면 전체를 찍을 시간을 준 뒤 종료
   const hold = Number(flagValue('smoke-hold') || 0);
@@ -530,6 +592,7 @@ function start() {
   createWindow();
   createTray();
   setJumpList();
+  startUpdater();
 
   screen.on('display-metrics-changed', () => {
     applyBounds();

@@ -13,7 +13,8 @@
     "dist": "electron-builder --win nsis --publish never"
   },
   "dependencies": {
-    "koffi": "^3.4.0"
+    "koffi": "^3.4.0",
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "electron": "^45.6.0",
@@ -47,6 +48,12 @@
       "shortcutName": "바탕화면 캘린더",
       "createDesktopShortcut": false,
       "runAfterFinish": true
-    }
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://github.com/corsk970119-ux/morun/releases/download/latest-build/"
+      }
+    ]
   }
 }

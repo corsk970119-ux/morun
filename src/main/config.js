@@ -6,6 +6,8 @@ const DEFAULTS = {
   side: 'right', // 'left' | 'right'
   size: 'third', // 'quarter' | 'third' | 'half'
   autoLaunch: false,
+  opacity: 0.76, // 패널 바탕의 불투명도 (0.4 ~ 1)
+  colorBy: 'type', // 일정 색 기준: 'type'(시간 일정/종일 일정) | 'calendar'(캘린더별)
   hiddenCalendars: [],
   defaultCalendarId: null,
   demo: false,

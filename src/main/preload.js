@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('api', {
   disconnect: () => call('auth:disconnect'),
   setDemo: (on) => call('demo:set', on),
   setSettings: (patch) => call('settings:set', patch),
+  checkUpdate: () => call('update:check'),
+  installUpdate: () => ipcRenderer.send('update:install'),
   setIcon: (small, large) => ipcRenderer.send('app:setIcon', { small, large }),
   openExternal: (url) => ipcRenderer.send('app:openExternal', url),
   ready: (info) => ipcRenderer.send('app:ready', info),

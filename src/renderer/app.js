@@ -133,6 +133,22 @@
     return c;
   }
 
+  // 일정 종류로 색을 나눈다: 시간이 정해진 일정은 파랑, 종일 일정은 주황, 휴일은 빨강
+  const TYPE_COLORS = {
+    timed: { bg: '#1f3a63', fg: '#d4e4ff', dot: '#7fb2ff' },
+    allDay: { bg: '#5c3814', fg: '#ffe0bf', dot: '#ffb870' },
+    holiday: { bg: '#5c2026', fg: '#ffd0d3', dot: '#ff9d9d' },
+  };
+  const colorMode = () => (state.app && state.app.settings.colorBy === 'calendar' ? 'calendar' : 'type');
+  function eventColors(e) {
+    const cal = calOf(e);
+    if (cal && cal.holiday) return TYPE_COLORS.holiday;
+    if (colorMode() === 'calendar') return colorsFor(cal);
+    return e.allDay ? TYPE_COLORS.allDay : TYPE_COLORS.timed;
+  }
+  // 달력 칸에 넣는 짧은 시작 시간: 14시, 14:30
+  const shortTime = (d) => (d.getMinutes() ? hm(d) : `${d.getHours()}시`);
+
   // ── 그리기: 머리말 ───────────────────────────────────
   function renderHeader() {
     $('monthTitle').textContent = `${state.viewY}년 ${state.viewM + 1}월`;
@@ -155,8 +171,8 @@
     const grid = $('grid');
     const { start, weeks } = gridRange();
     grid.style.gridTemplateRows = `repeat(${weeks}, minmax(0, 1fr))`;
-    const cellH = (grid.clientHeight - (weeks - 1)) / weeks;
-    const avail = cellH - 8 - 20; // 날짜 숫자 아래에 남는 높이 (일정 한 줄 = 20px, "+N" 줄 = 17px)
+    const cellH = grid.clientHeight / weeks;
+    const avail = cellH - 1 - 8 - 20; // 날짜 숫자 아래에 남는 높이 (일정 한 줄 = 20px, "+N" 줄 = 17px)
     const frag = document.createDocumentFragment();
 
     for (let i = 0; i < weeks * 7; i++) {
@@ -181,12 +197,16 @@
       const shown = list.length * 20 <= avail ? list.length : Math.max(0, Math.floor((avail - 17) / 20));
       for (let k = 0; k < shown; k++) {
         const e = list[k];
-        const c = colorsFor(calOf(e));
-        const chip = el('button', 'chip', e.title);
+        const c = eventColors(e);
+        const chip = el('button', 'chip');
         chip.type = 'button';
         chip.style.background = c.bg;
         chip.style.color = c.fg;
-        chip.title = e.title;
+        // 시간이 정해진 일정은 시작 시간을 앞에 붙인다 (이틀 이상 걸친 일정은 첫날에만)
+        const startsHere = !e.allDay && same(evStart(e), date);
+        if (startsHere) chip.appendChild(el('span', 'chip-time', shortTime(evStart(e))));
+        chip.appendChild(document.createTextNode(e.title));
+        chip.title = startsHere ? `${hm(evStart(e))} ${e.title}` : e.title;
         chip.addEventListener('click', (ev) => {
           ev.stopPropagation();
           openEdit(e);
@@ -256,8 +276,7 @@
       const list = eventsOn(date);
       if (!list.length) listEl.appendChild(el('div', 'empty', '일정 없음'));
       for (const e of list) {
-        const cal = calOf(e);
-        const c = colorsFor(cal);
+        const c = eventColors(e);
         const s = evStart(e);
         const en = evEnd(e);
         const card = el('div', 'card');
@@ -342,15 +361,22 @@
     const legend = $('legend');
     const cals = visibleCalendars();
     const frag = document.createDocumentFragment();
-    cals.slice(0, 4).forEach((c) => {
+    const addLegend = (color, text) => {
       const item = el('span');
       const dot = el('span', 'dot');
-      dot.style.background = colorsFor(c).dot;
+      dot.style.background = color;
       item.appendChild(dot);
-      item.appendChild(document.createTextNode(c.name.length > 8 ? c.name.slice(0, 8) + '…' : c.name));
+      item.appendChild(document.createTextNode(text));
       frag.appendChild(item);
-    });
-    if (cals.length > 4) frag.appendChild(el('span', null, `+${cals.length - 4}`));
+    };
+    if (colorMode() === 'type') {
+      addLegend(TYPE_COLORS.timed.dot, '시간 일정');
+      addLegend(TYPE_COLORS.allDay.dot, '종일 일정');
+      if (cals.some((c) => c.holiday)) addLegend(TYPE_COLORS.holiday.dot, '휴일');
+    } else {
+      cals.slice(0, 4).forEach((c) => addLegend(colorsFor(c).dot, c.name.length > 8 ? c.name.slice(0, 8) + '…' : c.name));
+      if (cals.length > 4) frag.appendChild(el('span', null, `+${cals.length - 4}`));
+    }
     legend.replaceChildren(frag);
 
     const status = $('status');
@@ -737,6 +763,9 @@
   }
 
   // ── 설정 / 첫 연결 ───────────────────────────────────
+  const HOME_URL = 'https://github.com/corsk970119-ux/morun';
+  const PRIVACY_URL = 'https://github.com/corsk970119-ux/morun/blob/claude/fervent-cori-t6ya5q/PRIVACY.md';
+  const GUIDE_URL = 'https://github.com/corsk970119-ux/morun/blob/claude/fervent-cori-t6ya5q/docs/google-login.md';
   let overlayKind = null;
   function openOverlay(kind, title, closable) {
     overlayKind = kind;
@@ -798,12 +827,30 @@
     step(linkBtn('Google Cloud Console', 'https://console.cloud.google.com/projectcreate'), '에서 프로젝트를 하나 만듭니다. 이름은 아무거나 괜찮아요.');
     step(linkBtn('Google Calendar API', 'https://console.cloud.google.com/apis/library/calendar-json.googleapis.com'), ' 페이지에서 ', b('사용'), '을 누릅니다.');
     step(linkBtn('Google 인증 플랫폼', 'https://console.cloud.google.com/auth/overview'), '에서 ', b('시작하기'), '를 눌러 ', b('앱 이름'), '과 ', b('이메일'), '을 넣고, 대상은 ', b('외부'), '로 만듭니다.');
-    step(linkBtn('대상(Audience)', 'https://console.cloud.google.com/auth/audience'), ' 메뉴 아래쪽 ', b('테스트 사용자 → Add users'), '에 내 Gmail 주소를 넣고 저장합니다. 게시 상태는 "테스트 중" 그대로 두면 됩니다.');
-    step(linkBtn('클라이언트', 'https://console.cloud.google.com/auth/clients'), ' 메뉴에서 ', b('클라이언트 만들기 → 데스크톱 앱'), '을 고르고, 만들어진 ', b('클라이언트 ID'), '와 ', b('보안 비밀번호'), '를 아래에 붙여 넣습니다.');
-    step(b('구글 계정 연결'), '을 누르면 브라우저가 열려요. "Google에서 확인하지 않은 앱"이라고 나오면 ', b('계속'), '을 누르세요. 내가 방금 만든 앱이라 그렇게 나옵니다.');
+    step(linkBtn('브랜딩', 'https://console.cloud.google.com/auth/branding'), ' 페이지의 ', b('애플리케이션 홈페이지'), '와 ', b('개인정보처리방침 링크'), '에 아래 "넣을 주소"를 붙여 넣고, ', b('승인된 도메인'), '에 github.com을 추가한 뒤 저장합니다. 로고는 넣지 않습니다.');
+    step(linkBtn('대상(Audience)', 'https://console.cloud.google.com/auth/audience'), ' 페이지에서 ', b('앱 게시 → 확인'), '을 눌러 상태를 "프로덕션 단계"로 바꿉니다. 이렇게 해 두면 로그인이 계속 유지돼요.');
+    step(linkBtn('클라이언트', 'https://console.cloud.google.com/auth/clients'), ' 메뉴에서 ', b('클라이언트 만들기 → 데스크톱 앱'), '을 고르고, 만들어진 ', b('클라이언트 ID'), '와 ', b('보안 비밀번호'), '를 아래에 붙여 넣습니다. 보안 비밀번호는 이때만 보이니 따로 적어 두세요.');
+    step(b('구글 계정 연결'), '을 누르면 브라우저가 열려요. "Google에서 확인하지 않은 앱"이라고 나오면 ', b('고급 → (앱 이름)(으)로 이동'), '을 누르세요. 내가 방금 만든 앱이라 그렇게 나옵니다.');
 
-    const note = el('p', null,
-      '테스트 상태에서는 구글이 7일마다 로그인을 풀어요. 그때는 화면 아래에 뜨는 "다시 로그인" 단추만 누르면 됩니다.');
+    const urls = el('div', 'stack');
+    const urlRow = (label, value) => {
+      const f = el('label', 'field');
+      f.appendChild(el('span', null, label));
+      const i = el('input');
+      i.type = 'text';
+      i.readOnly = true;
+      i.value = value;
+      i.addEventListener('focus', () => i.select());
+      f.appendChild(i);
+      return f;
+    };
+    urls.append(
+      urlRow('애플리케이션 홈페이지', HOME_URL),
+      urlRow('개인정보처리방침 링크', PRIVACY_URL),
+      urlRow('승인된 도메인', 'github.com')
+    );
+    const note = el('p');
+    note.append('막히는 곳이 있으면 ', linkBtn('그림 없이 자세히 적은 설명서', GUIDE_URL), '를 보세요. 로그인이 풀렸을 때나 PC를 바꿨을 때 하는 방법도 거기 있어요.');
 
     const idField = el('label', 'field');
     idField.appendChild(el('span', null, '클라이언트 ID'));
@@ -873,13 +920,20 @@
 
     const form = el('div', 'stack');
     form.append(idField, secretField, msg, actions);
-    body.replaceChildren(group(null, intro), group('연결 키 만들기', steps, note), group('붙여 넣고 연결', form));
+    body.replaceChildren(group(null, intro), group('연결 키 만들기', steps, note), group('넣을 주소 (4번에서 사용)', urls), group('붙여 넣고 연결', form));
+  }
+
+  // 설정값(위치, 투명도)을 화면에 반영한다
+  function applyLook() {
+    const st = state.app.settings;
+    document.body.dataset.side = st.side;
+    document.documentElement.style.setProperty('--panel-alpha', String(st.opacity));
   }
 
   async function saveSettings(patch) {
     try {
       state.app = await api.setSettings(patch);
-      document.body.dataset.side = state.app.settings.side;
+      applyLook();
     } catch (e) {
       toast(e.message, { error: true });
     }
@@ -907,6 +961,9 @@
       const acts = el('div', 'actions');
       acts.appendChild(out);
       account.appendChild(acts);
+      const help = el('p');
+      help.append('로그인이 풀렸거나 PC를 바꿨다면 ', linkBtn('구글 연결 방법 설명서', GUIDE_URL), '를 보세요.');
+      account.appendChild(help);
     } else {
       const p = el('p');
       p.appendChild(el('span', 'badge', '예시 데이터'));
@@ -973,12 +1030,57 @@
     autoCb.addEventListener('change', () => saveSettings({ autoLaunch: autoCb.checked }));
     auto.append(autoCb, el('span', null, 'Windows를 켤 때 자동으로 실행'));
 
+    const colorSeg = seg([['type', '시간·종일'], ['calendar', '캘린더별']], app.settings.colorBy, async (v) => {
+      await saveSettings({ colorBy: v });
+      renderAll();
+      openSettings();
+    });
+    const alpha = el('input');
+    alpha.type = 'range';
+    alpha.min = '40';
+    alpha.max = '100';
+    alpha.step = '2';
+    alpha.value = String(Math.round(app.settings.opacity * 100));
+    alpha.setAttribute('aria-label', '바탕 진하기');
+    alpha.addEventListener('input', () => document.documentElement.style.setProperty('--panel-alpha', String(alpha.value / 100)));
+    alpha.addEventListener('change', () => saveSettings({ opacity: alpha.value / 100 }));
+
+    // 업데이트
+    const upMsg = el('p', null, app.updateReady
+      ? `새 버전 ${app.updateReady}을 받아 뒀어요.`
+      : '새 버전이 나오면 자동으로 받아 두고 알려 드려요.');
+    const upBtn = el('button', 'btn', app.updateReady ? '지금 설치하고 다시 시작' : '업데이트 확인');
+    upBtn.type = 'button';
+    upBtn.disabled = !app.packaged;
+    upBtn.addEventListener('click', async () => {
+      if (state.app.updateReady) return api.installUpdate();
+      upBtn.disabled = true;
+      upMsg.textContent = '확인하는 중…';
+      try {
+        const r = await api.checkUpdate();
+        if (r.status === 'ready') {
+          state.app.updateReady = r.version;
+          upMsg.textContent = `새 버전 ${r.version}을 받아 뒀어요.`;
+          upBtn.textContent = '지금 설치하고 다시 시작';
+        } else if (r.status === 'downloading') upMsg.textContent = `새 버전 ${r.version}을 받는 중이에요. 다 받으면 알려 드릴게요.`;
+        else if (r.status === 'latest') upMsg.textContent = `지금 버전(${r.current})이 최신이에요.`;
+        else if (r.status === 'error') upMsg.textContent = r.message;
+        else upMsg.textContent = '설치본에서만 업데이트를 확인할 수 있어요.';
+      } catch (e) {
+        upMsg.textContent = e.message;
+      }
+      upBtn.disabled = !app.packaged;
+    });
+    const upActs = el('div', 'actions');
+    upActs.appendChild(upBtn);
+
     const about = el('p', null, `바탕화면 캘린더 ${app.version} · 작업표시줄 아이콘을 누르면 숨기거나 다시 보여 줘요.`);
 
     body.replaceChildren(
       group('구글 계정', account),
       group('보여 줄 캘린더', calList, targetField),
-      group('화면', line('위치', sideSeg), line('크기', sizeSeg), auto),
+      group('화면', line('위치', sideSeg), line('크기', sizeSeg), line('일정 색', colorSeg), line('바탕 진하기', alpha), auto),
+      group('업데이트', upMsg, upActs),
       group(null, about)
     );
   }
@@ -1107,7 +1209,14 @@
         if (state.app.connected || state.app.demo) openSettings();
       } else if (msg.type === 'state') {
         state.app = msg.state;
-        document.body.dataset.side = state.app.settings.side;
+        applyLook();
+        renderAll();
+      } else if (msg.type === 'update') {
+        // 새 버전을 다 받았다. 눌러서 바로 설치하거나, 그냥 두면 앱을 끌 때 설치된다.
+        state.app.updateReady = msg.version;
+        toast(`새 버전 ${msg.version}을 받아 뒀어요.`, { sticky: true, action: '지금 다시 시작', onAction: () => api.installUpdate() });
+      } else if (msg.type === 'toast') {
+        toast(msg.text, { error: !!msg.error });
       } else if (msg.type === 'layout') {
         document.body.dataset.side = msg.side;
         requestAnimationFrame(renderGrid);
@@ -1122,7 +1231,7 @@
   // ── 시작 ─────────────────────────────────────────────
   async function init() {
     state.app = await api.getState();
-    document.body.dataset.side = state.app.settings.side;
+    applyLook();
     bind();
     try {
       await document.fonts.ready;

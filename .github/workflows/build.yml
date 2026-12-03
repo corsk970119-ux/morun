@@ -35,6 +35,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # 빌드할 때마다 버전을 올린다. 설치된 앱은 이 번호가 자기보다 크면 스스로 업데이트한다.
+      - name: Set version
+        run: npm version "2.1.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+
       - name: Unit tests
         run: npm test
 
@@ -99,17 +103,67 @@ jobs:
           Start-Sleep -Seconds 3
           gh release create ci-check --prerelease --target $env:GITHUB_SHA --title "자동 점검 결과 (개발용)" --notes "빌드할 때 앱을 예시 데이터로 띄워 찍은 화면입니다. 내려받을 필요 없습니다." @files
 
+      # 업데이트 점검에 쓰려고, 지금 올라가 있는(이전) 설치 파일을 받아 둔다
+      - name: Keep previous installer
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force prev | Out-Null
+          gh release download latest-build --pattern "DesktopCalendar-Setup.exe" --dir prev
+          Get-ChildItem prev
+
       - name: Publish installer
         shell: pwsh
         run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $notes = @(
-            "Windows용 바탕화면 구글 캘린더 위젯입니다.",
+            "Windows용 바탕화면 구글 캘린더 위젯입니다. (버전 $version)",
             "",
             "1. 아래 **DesktopCalendar-Setup.exe**를 받아 실행하면 설치되고 바로 켜집니다.",
             "2. ""Windows의 PC 보호"" 창이 뜨면 **추가 정보 → 실행**을 누르세요. 서명이 없는 개인 제작 프로그램이라 뜨는 경고입니다.",
-            "3. 처음 화면의 안내대로 구글 계정을 연결하거나, **예시 데이터로 둘러보기**로 먼저 살펴볼 수 있습니다."
+            "3. 처음 화면의 안내대로 구글 계정을 연결하거나, **예시 데이터로 둘러보기**로 먼저 살펴볼 수 있습니다.",
+            "",
+            "한 번 설치하면 그 뒤로는 새 버전을 앱이 스스로 받아 설치합니다. (latest.yml, blockmap 파일은 자동 업데이트용이라 받을 필요 없습니다.)"
           ) -join "`n"
           Set-Content -Path release-notes.md -Value $notes -Encoding utf8
+          $files = @("dist/DesktopCalendar-Setup.exe", "dist/latest.yml")
+          if (Test-Path "dist/DesktopCalendar-Setup.exe.blockmap") { $files += "dist/DesktopCalendar-Setup.exe.blockmap" }
           gh release delete latest-build --yes --cleanup-tag 2>$null
           Start-Sleep -Seconds 3
-          gh release create latest-build --latest --target $env:GITHUB_SHA --title "바탕화면 캘린더 (최신 빌드)" --notes-file release-notes.md "dist/DesktopCalendar-Setup.exe"
+          gh release create latest-build --latest --target $env:GITHUB_SHA --title "바탕화면 캘린더 $version (최신 빌드)" --notes-file release-notes.md @files
+
+      # 이전 버전을 설치해 켜 두면 방금 올린 새 버전으로 스스로 바뀌는지 확인한다
+      - name: Update check
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $new = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $result = [ordered]@{ newVersion = $new; ran = $false }
+          if (Test-Path "prev\DesktopCalendar-Setup.exe") {
+            Start-Process -FilePath "prev\DesktopCalendar-Setup.exe" -ArgumentList "/S" -Wait
+            Start-Sleep -Seconds 5
+            Get-Process DesktopCalendar -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+            $inst = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "DesktopCalendar.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($inst) {
+              $result.installedPath = $inst.FullName
+              $result.before = $inst.VersionInfo.ProductVersion
+              $out = Join-Path $env:RUNNER_TEMP "update-check"
+              $p = Start-Process -FilePath $inst.FullName -ArgumentList "--smoke=$out", "--smoke-update" -PassThru
+              $result.ran = $true
+              $p.WaitForExit(330000) | Out-Null
+              if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+              # 설치 프로그램이 조용히 끝날 때까지 버전이 바뀌는지 본다
+              $deadline = (Get-Date).AddSeconds(150)
+              do {
+                Start-Sleep -Seconds 5
+                $after = (Get-Item $inst.FullName -ErrorAction SilentlyContinue).VersionInfo.ProductVersion
+              } while ($after -ne $new -and (Get-Date) -lt $deadline)
+              $result.after = $after
+              $result.updated = ($after -eq $new)
+              if (Test-Path "$out\update.json") { $result.app = Get-Content "$out\update.json" -Raw | ConvertFrom-Json }
+            } else { $result.note = "installed app not found" }
+          } else { $result.note = "no previous installer" }
+          $result | ConvertTo-Json -Depth 8 | Set-Content update-check.json -Encoding utf8
+          Get-Content update-check.json
+          gh release upload ci-check update-check.json --clobber
