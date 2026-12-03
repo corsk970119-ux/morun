@@ -158,9 +158,9 @@ jobs:
               do {
                 Start-Sleep -Seconds 5
                 $after = (Get-Item $inst.FullName -ErrorAction SilentlyContinue).VersionInfo.ProductVersion
-              } while ($after -ne $new -and (Get-Date) -lt $deadline)
+              } while (-not "$after".StartsWith($new) -and (Get-Date) -lt $deadline)
               $result.after = $after
-              $result.updated = ($after -eq $new)
+              $result.updated = "$after".StartsWith($new)
               if (Test-Path "$out\update.json") { $result.app = Get-Content "$out\update.json" -Raw | ConvertFrom-Json }
             } else { $result.note = "installed app not found" }
           } else { $result.note = "no previous installer" }

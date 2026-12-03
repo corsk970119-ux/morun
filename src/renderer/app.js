@@ -146,8 +146,8 @@
     if (colorMode() === 'calendar') return colorsFor(cal);
     return e.allDay ? TYPE_COLORS.allDay : TYPE_COLORS.timed;
   }
-  // 달력 칸에 넣는 짧은 시작 시간: 14시, 14:30
-  const shortTime = (d) => (d.getMinutes() ? hm(d) : `${d.getHours()}시`);
+  // 달력 칸에 넣는 시작 시간. 칸이 좁아서 "14시 00분"으로 쓰면 제목이 가려지므로 14:00 꼴로 통일한다
+  const shortTime = (d) => hm(d);
 
   // ── 그리기: 머리말 ───────────────────────────────────
   function renderHeader() {
