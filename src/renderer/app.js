@@ -156,7 +156,7 @@
     const { start, weeks } = gridRange();
     grid.style.gridTemplateRows = `repeat(${weeks}, minmax(0, 1fr))`;
     const cellH = (grid.clientHeight - (weeks - 1)) / weeks;
-    const room = Math.max(0, Math.floor((cellH - 10 - 20) / 20)); // 칸 안에 들어가는 줄 수
+    const avail = cellH - 8 - 20; // 날짜 숫자 아래에 남는 높이 (일정 한 줄 = 20px, "+N" 줄 = 17px)
     const frag = document.createDocumentFragment();
 
     for (let i = 0; i < weeks * 7; i++) {
@@ -178,7 +178,7 @@
       );
       cell.appendChild(el('span', 'num', String(date.getDate())));
 
-      const shown = list.length <= room ? list.length : Math.max(0, room - 1);
+      const shown = list.length * 20 <= avail ? list.length : Math.max(0, Math.floor((avail - 17) / 20));
       for (let k = 0; k < shown; k++) {
         const e = list[k];
         const c = colorsFor(calOf(e));
@@ -193,7 +193,7 @@
         });
         cell.appendChild(chip);
       }
-      if (list.length > shown && room > 0) cell.appendChild(el('span', 'more', `+${list.length - shown}`));
+      if (list.length > shown && avail >= 17) cell.appendChild(el('span', 'more', `+${list.length - shown}`));
 
       cell.addEventListener('click', () => selectDate(date));
       cell.addEventListener('dblclick', () => $('quickInput').focus());

@@ -58,35 +58,33 @@ jobs:
           }
           $exe = (Resolve-Path "dist\win-unpacked\DesktopCalendar.exe").Path
           $flat = (New-Item -ItemType Directory -Force "check-out").FullName
-          foreach ($mode in @("default", "owner")) {
-            $out = Join-Path $env:RUNNER_TEMP "check-$mode"
-            $list = @("--smoke=$out", "--smoke-text=오후_5시_병원", "--smoke-hold=16000")
-            if ($mode -eq "owner") { $list += "--desktop-owner" }
-            $p = Start-Process -FilePath $exe -ArgumentList $list -PassThru
-            $deadline = (Get-Date).AddSeconds(90)
-            while (-not (Test-Path "$out\smoke.json") -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
-            Start-Sleep -Seconds 1
-            Shot "$out\desktop.png"
-            # 다른 창을 크게 띄웠을 때 캘린더가 그 아래에 깔리는지
-            $n = Start-Process notepad -PassThru -WindowStyle Maximized
-            Start-Sleep -Seconds 3
-            Shot "$out\desktop-with-window.png"
-            Stop-Process -Id $n.Id -Force -ErrorAction SilentlyContinue
-            Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-            Start-Sleep -Seconds 1
-            # "바탕화면 보기"를 눌렀을 때 캘린더가 남는지
-            (New-Object -ComObject Shell.Application).ToggleDesktop()
-            Start-Sleep -Seconds 2
-            Shot "$out\desktop-showdesktop.png"
-            (New-Object -ComObject Shell.Application).ToggleDesktop()
-            $p.WaitForExit(60000) | Out-Null
-            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
-            foreach ($f in @("smoke.json", "window.png", "desktop.png", "desktop-with-window.png", "desktop-showdesktop.png")) {
-              if (Test-Path "$out\$f") { Copy-Item "$out\$f" (Join-Path $flat "$mode-$f") }
-            }
-            Write-Host "===== $mode ====="
-            Get-Content "$out\smoke.json" -ErrorAction SilentlyContinue
+          $out = Join-Path $env:RUNNER_TEMP "check"
+          $list = @("--smoke=$out", "--smoke-text=오후_5시_병원", "--smoke-hold=24000")
+          $p = Start-Process -FilePath $exe -ArgumentList $list -PassThru
+          $deadline = (Get-Date).AddSeconds(90)
+          while (-not (Test-Path "$out\smoke.json") -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+          Start-Sleep -Seconds 1
+          Shot "$out\1-desktop.png"
+          # "바탕화면 보기"를 눌러도 캘린더가 남는지
+          $shell = New-Object -ComObject Shell.Application
+          $shell.ToggleDesktop()
+          Start-Sleep -Seconds 3
+          Shot "$out\2-showdesktop-on.png"
+          $shell.ToggleDesktop()
+          Start-Sleep -Seconds 3
+          Shot "$out\3-showdesktop-off.png"
+          # 다른 창을 크게 띄웠을 때 캘린더가 그 아래에 깔리는지
+          $n = Start-Process notepad -PassThru -WindowStyle Maximized
+          Start-Sleep -Seconds 3
+          Shot "$out\4-with-window.png"
+          Stop-Process -Id $n.Id -Force -ErrorAction SilentlyContinue
+          Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          $p.WaitForExit(60000) | Out-Null
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          foreach ($f in @("smoke.json", "window.png", "1-desktop.png", "2-showdesktop-on.png", "3-showdesktop-off.png", "4-with-window.png")) {
+            if (Test-Path "$out\$f") { Copy-Item "$out\$f" (Join-Path $flat $f) }
           }
+          Get-Content "$out\smoke.json" -ErrorAction SilentlyContinue
 
       - name: Publish check results
         if: always()

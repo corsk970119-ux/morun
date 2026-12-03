@@ -9,9 +9,6 @@ const SWP_NOMOVE = 0x0002;
 const SWP_NOACTIVATE = 0x0010;
 const GW_HWNDNEXT = 2;
 const GW_HWNDPREV = 3;
-const GWL_EXSTYLE = -20;
-const GWLP_HWNDPARENT = -8;
-const WS_EX_APPWINDOW = 0x00040000;
 
 function load() {
   if (api || loadError) return api;
@@ -28,8 +25,7 @@ function load() {
       IsWindowVisible: user32.func('__stdcall', 'IsWindowVisible', 'bool', ['uintptr_t']),
       IsIconic: user32.func('__stdcall', 'IsIconic', 'bool', ['uintptr_t']),
       FindWindowW: user32.func('__stdcall', 'FindWindowW', 'uintptr_t', ['str16', 'str16']),
-      GetWindowLongPtrW: user32.func('__stdcall', 'GetWindowLongPtrW', 'intptr_t', ['uintptr_t', 'int']),
-      SetWindowLongPtrW: user32.func('__stdcall', 'SetWindowLongPtrW', 'intptr_t', ['uintptr_t', 'int', 'intptr_t']),
+      FindWindowExW: user32.func('__stdcall', 'FindWindowExW', 'uintptr_t', ['uintptr_t', 'uintptr_t', 'str16', 'str16']),
     };
   } catch (e) {
     loadError = String((e && e.message) || e);
@@ -56,19 +52,36 @@ function sendToBottom(win) {
   }
 }
 
-// 창의 주인을 바탕화면(Progman)으로 바꿔서 "바탕화면 보기"(Win+D)에도 남아 있게 한다.
-// 작업표시줄 단추가 사라지지 않도록 WS_EX_APPWINDOW를 같이 켠다.
-function attachToDesktop(win) {
+// 바탕화면 아이콘이 들어 있는 창(Progman 또는 WorkerW)
+function desktopHost(a) {
+  const progman = a.FindWindowW('Progman', null);
+  if (!progman) return 0;
+  if (a.FindWindowExW(progman, 0, 'SHELLDLL_DefView', null)) return progman;
+  let w = 0;
+  for (let i = 0; i < 300; i++) {
+    w = a.FindWindowExW(0, w, 'WorkerW', null);
+    if (!w) break;
+    if (a.FindWindowExW(w, 0, 'SHELLDLL_DefView', null)) return w;
+  }
+  return progman;
+}
+
+// "바탕화면 보기"(Win+D) 상태인지 알아낸다.
+// 그 상태에서는 바탕화면 창이 다른 창들 위로 올라오므로, 맨 아래에 고정해 둔 탐지용 창(probe)보다
+// 바탕화면 창이 위에 있으면 바탕화면 보기 상태다. (Rainmeter가 쓰는 방법과 같다)
+function isDesktopRaised(probe) {
   const a = load();
-  if (!a || !win || win.isDestroyed()) return false;
+  if (!a || !probe || probe.isDestroyed()) return false;
   try {
-    const hwnd = handleOf(win);
-    const progman = a.FindWindowW('Progman', null);
-    if (!progman) return false;
-    const ex = a.GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-    a.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, BigInt(ex) | BigInt(WS_EX_APPWINDOW));
-    a.SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, BigInt(progman));
-    return true;
+    const host = desktopHost(a);
+    if (!host) return false;
+    const target = handleOf(probe);
+    let h = a.GetWindow(host, GW_HWNDNEXT);
+    for (let i = 0; h && i < 5000; i++) {
+      if (BigInt(h) === target) return true;
+      h = a.GetWindow(h, GW_HWNDNEXT);
+    }
+    return false;
   } catch (e) {
     loadError = String((e && e.message) || e);
     return false;
@@ -101,4 +114,4 @@ function status() {
   return { loaded: !!api, error: loadError };
 }
 
-module.exports = { sendToBottom, attachToDesktop, zOrder, status };
+module.exports = { sendToBottom, isDesktopRaised, zOrder, status };

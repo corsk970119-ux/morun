@@ -1,6 +1,6 @@
 // 바탕화면 캘린더 — 메인 프로세스
 // 창 배치(화면 1/3, 다른 창 아래), 작업표시줄·트레이 동작, 구글 캘린더 호출을 맡는다.
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, nativeImage, safeStorage, net } = require('electron');
+const { app, BrowserWindow, BaseWindow, Tray, Menu, ipcMain, screen, shell, nativeImage, safeStorage, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Config } = require('./config');
@@ -38,6 +38,10 @@ let config = null;
 let google = null;
 let demo = null;
 let lastRestore = 0;
+let probe = null; // 바탕화면 보기 감지용 보이지 않는 창
+let desktopRaised = false; // 지금 "바탕화면 보기" 상태인지
+const desktopLog = [];
+const startedAt = Date.now();
 let rendererReady = false;
 
 // ── 한 번에 하나만 실행 ─────────────────────────────────
@@ -152,6 +156,7 @@ function createWindow() {
   win.on('restore', () => {
     lastRestore = Date.now();
     applyBounds();
+    win.setAlwaysOnTop(desktopRaised);
     pin();
     refreshTray();
     send({ type: 'refresh' });
@@ -175,7 +180,36 @@ function createWindow() {
 
 function pin() {
   if (!win || win.isDestroyed() || win.isMinimized()) return false;
+  if (desktopRaised) return false; // 바탕화면 보기 중에는 위에 떠 있어야 보인다
   return win32.sendToBottom(win);
+}
+
+// "바탕화면 보기"(Win+D)를 눌러도 캘린더가 남아 있게 한다.
+// 그 상태가 되면 잠깐 맨 위로 올리고, 끝나면 다시 다른 창들 아래로 내린다.
+function watchShowDesktop() {
+  if (process.platform !== 'win32' || !win32.status().loaded) return;
+  try {
+    probe = new BaseWindow({ width: 1, height: 1, x: -30000, y: -30000, show: false, frame: false, skipTaskbar: true, focusable: false });
+    win32.sendToBottom(probe);
+  } catch (e) {
+    probe = null;
+    return;
+  }
+  setInterval(() => {
+    if (!win || win.isDestroyed() || !probe || probe.isDestroyed()) return;
+    const raised = win32.isDesktopRaised(probe);
+    if (raised === desktopRaised) return;
+    desktopRaised = raised;
+    desktopLog.push({ t: Date.now() - startedAt, raised });
+    if (win.isMinimized()) return;
+    if (raised) {
+      win.setAlwaysOnTop(true);
+    } else {
+      win.setAlwaysOnTop(false);
+      win32.sendToBottom(probe);
+      pin();
+    }
+  }, 300);
 }
 
 function isShown() {
@@ -383,8 +417,8 @@ function onRendererReady() {
   rendererReady = true;
   if (win && !win.isDestroyed()) {
     win.showInactive();
-    if (hasFlag('desktop-owner')) win32.attachToDesktop(win);
     pin();
+    watchShowDesktop();
   }
   refreshTray();
   if (smokeDir) runSmoke().catch((e) => finishSmoke({ error: String((e && e.stack) || e) }));
@@ -414,7 +448,7 @@ async function runSmoke() {
     koffi: win32.status(),
     pinResult: pin(),
     zOrder: win32.zOrder(win),
-    desktopOwner: hasFlag('desktop-owner'),
+    probe: !!probe,
   };
   const shot = await win.webContents.capturePage();
   fs.writeFileSync(path.join(smokeDir, 'window.png'), shot.toPNG());
@@ -438,7 +472,9 @@ async function runSmoke() {
 
 function finishSmoke(extra) {
   try {
-    fs.writeFileSync(path.join(smokeDir, 'smoke.json'), JSON.stringify(Object.assign(smokeResult, extra, { done: true }), null, 2));
+    const z = win && !win.isDestroyed() ? win32.zOrder(win) : null;
+    Object.assign(smokeResult, extra, { desktopLog, zOrderAtEnd: z, topmostAtEnd: !!(win && !win.isDestroyed() && win.isAlwaysOnTop()), done: true });
+    fs.writeFileSync(path.join(smokeDir, 'smoke.json'), JSON.stringify(smokeResult, null, 2));
   } catch (_) {
     /* 무시 */
   }

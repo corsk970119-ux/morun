@@ -115,7 +115,7 @@ body[data-side='left'] .panel { border-left: 0; border-right: 1px solid rgba(255
 .cell {
   position: relative;
   background: var(--cell);
-  padding: 5px;
+  padding: 4px 5px;
   display: flex;
   flex-direction: column;
   gap: 3px;
