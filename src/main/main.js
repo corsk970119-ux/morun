@@ -164,9 +164,19 @@ function createWindow() {
   // 숨김 = 최소화. 최소화해도 작업표시줄 단추는 남는다.
   win.on('minimize', () => {
     lastMinimize = Date.now();
-    // 바탕화면 보기가 막 시작된 참이면 사용자가 숨긴 게 아니다
-    if (layer() !== 'normal' && !hiddenByUser && desktopRaised && Date.now() - lastRaiseFlip < 1500) liftForDesktop();
     refreshTray();
+    if (hiddenByUser || layer() === 'normal' || process.platform !== 'win32') return;
+    // 작업표시줄에서 캘린더 단추를 눌러 숨긴 것이면 그대로 둔다
+    if (cursorOnTaskbar(true)) {
+      hiddenByUser = true;
+      return;
+    }
+    // 그게 아니라 "바탕화면 보기"(Win+D)나 "모두 최소화" 때문에 같이 최소화된 것이면 다시 꺼낸다.
+    // 그럴 때는 맨 앞이 바탕화면이 된다. (바탕화면이 다른 창 위로 올라오지 않는 경우도 있어서 이 방법으로도 본다)
+    setTimeout(() => {
+      if (!win || win.isDestroyed() || !win.isMinimized() || hiddenByUser) return;
+      if (desktopRaised || win32.isDesktopForeground()) liftForDesktop();
+    }, 300);
   });
   win.on('restore', () => {
     hiddenByUser = false;
@@ -184,10 +194,7 @@ function createWindow() {
     if (process.platform !== 'win32' || Date.now() - lastRestore < 600) return;
     // 보통 창 방식에서는 Windows 기본 동작을 그대로 둔다 (누르면 앞으로 나오고, 한 번 더 누르면 최소화)
     if (layer() === 'normal') return;
-    const p = screen.getCursorScreenPoint();
-    const d = screen.getDisplayNearestPoint(p);
-    const inside = (r) => p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height;
-    if (inside(d.bounds) && !inside(d.workArea)) hidePanel();
+    if (cursorOnTaskbar(false)) hidePanel();
     else pin(); // desktop 방식: 활성화돼도 다른 창 위로 올라오지 않게 바로 맨 아래로 (키보드 입력은 그대로 받는다)
   });
   win.on('closed', () => {
@@ -202,6 +209,16 @@ function layer() {
   const forced = flagValue('layer'); // 자동 점검에서 방식을 바꿔 가며 확인할 때 쓴다
   const v = forced || (config && config.get('layer'));
   return LAYERS.includes(v) ? v : 'top';
+}
+
+// 마우스가 작업표시줄 위에 있는지. exceptCorner가 참이면 오른쪽 끝의 "바탕화면 보기" 칸은 빼고 본다.
+function cursorOnTaskbar(exceptCorner) {
+  const p = screen.getCursorScreenPoint();
+  const d = screen.getDisplayNearestPoint(p);
+  const inside = (r) => p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height;
+  if (!inside(d.bounds) || inside(d.workArea)) return false;
+  if (exceptCorner && p.x >= d.bounds.x + d.bounds.width - 16) return false;
+  return true;
 }
 
 // desktop 방식일 때만: 창을 다른 창들 아래로 내린다
@@ -263,8 +280,11 @@ function liftForDesktop() {
   if (!win || win.isDestroyed()) return;
   win.showInactive();
   if (win.isMinimized()) win.restore();
-  win.setAlwaysOnTop(true);
-  desktopLog.push({ t: Date.now() - startedAt, lifted: true, minimized: win.isMinimized() });
+  // 바탕화면이 다른 창 위로 올라와 있으면 그 위에 떠야 보인다. 아니면 평소 방식대로 둔다.
+  const raisedNow = desktopRaised || win32.isDesktopRaised(probe);
+  if (layer() === 'top' || raisedNow) win.setAlwaysOnTop(true);
+  else pin();
+  desktopLog.push({ t: Date.now() - startedAt, lifted: true, raised: raisedNow, minimized: win.isMinimized() });
 }
 
 function isShown() {

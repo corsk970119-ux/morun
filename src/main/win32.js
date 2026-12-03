@@ -149,9 +149,25 @@ function zSnapshot(win, probe) {
   }
 }
 
+// 지금 맨 앞(포커스)이 바탕화면인지. "바탕화면 보기"나 "모두 최소화" 직후에 그렇다.
+function isDesktopForeground() {
+  const a = load();
+  if (!a) return false;
+  try {
+    const h = a.GetForegroundWindow();
+    if (!h) return true;
+    const buf = Buffer.alloc(256);
+    const n = a.GetClassNameW(h, buf, 127);
+    const cls = n > 0 ? buf.toString('utf16le', 0, n * 2) : '';
+    return cls === 'Progman' || cls === 'WorkerW';
+  } catch (e) {
+    return false;
+  }
+}
+
 function status() {
   load();
   return { loaded: !!api, error: loadError };
 }
 
-module.exports = { sendToBottom, isDesktopRaised, zOrder, zSnapshot, status };
+module.exports = { sendToBottom, isDesktopRaised, isDesktopForeground, zOrder, zSnapshot, status };
