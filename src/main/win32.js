@@ -26,6 +26,9 @@ function load() {
       IsIconic: user32.func('__stdcall', 'IsIconic', 'bool', ['uintptr_t']),
       FindWindowW: user32.func('__stdcall', 'FindWindowW', 'uintptr_t', ['str16', 'str16']),
       FindWindowExW: user32.func('__stdcall', 'FindWindowExW', 'uintptr_t', ['uintptr_t', 'uintptr_t', 'str16', 'str16']),
+      GetTopWindow: user32.func('__stdcall', 'GetTopWindow', 'uintptr_t', ['uintptr_t']),
+      GetForegroundWindow: user32.func('__stdcall', 'GetForegroundWindow', 'uintptr_t', []),
+      GetClassNameW: user32.func('__stdcall', 'GetClassNameW', 'int', ['uintptr_t', 'void *', 'int']),
     };
   } catch (e) {
     loadError = String((e && e.message) || e);
@@ -109,9 +112,46 @@ function zOrder(win) {
   }
 }
 
+// 점검용: 위에서 아래로 창 순서를 훑어, 바탕화면 관련 창과 내 창·탐지용 창의 위치를 한 줄로 적는다.
+// 예) "3:WIN 7:fg:Notepad 41:WorkerW(v,icons) 42:PROBE 43:Progman(v)"
+function zSnapshot(win, probe) {
+  const a = load();
+  if (!a) return null;
+  try {
+    const me = win && !win.isDestroyed() ? handleOf(win) : null;
+    const pr = probe && !probe.isDestroyed() ? handleOf(probe) : null;
+    const fg = BigInt(a.GetForegroundWindow() || 0);
+    const buf = Buffer.alloc(256);
+    const className = (h) => {
+      const n = a.GetClassNameW(h, buf, 127);
+      return n > 0 ? buf.toString('utf16le', 0, n * 2) : '';
+    };
+    const parts = [];
+    let h = a.GetTopWindow(0);
+    for (let i = 0; h && i < 5000; i++) {
+      const id = BigInt(h);
+      const cls = className(h);
+      const vis = a.IsWindowVisible(h) ? 'v' : 'h';
+      let tag = null;
+      if (me !== null && id === me) tag = `WIN(${vis}${a.IsIconic(h) ? ',min' : ''})`;
+      else if (pr !== null && id === pr) tag = 'PROBE';
+      else if (cls === 'Progman' || cls === 'WorkerW') {
+        const icons = a.FindWindowExW(h, 0, 'SHELLDLL_DefView', null) ? ',icons' : '';
+        if (vis === 'v' || icons) tag = `${cls}(${vis}${icons})`;
+      } else if (cls === 'Shell_TrayWnd') tag = 'Taskbar';
+      if (id === fg) tag = `fg:${tag || cls}`;
+      if (tag) parts.push(`${i}:${tag}`);
+      h = a.GetWindow(h, GW_HWNDNEXT);
+    }
+    return parts.join(' ');
+  } catch (e) {
+    return 'error: ' + String((e && e.message) || e);
+  }
+}
+
 function status() {
   load();
   return { loaded: !!api, error: loadError };
 }
 
-module.exports = { sendToBottom, isDesktopRaised, zOrder, status };
+module.exports = { sendToBottom, isDesktopRaised, zOrder, zSnapshot, status };

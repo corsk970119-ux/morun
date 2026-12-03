@@ -548,7 +548,21 @@ async function runSmokeUpdate() {
   else quit();
 }
 
+// 점검용: 창 순서가 바뀔 때마다 적어 둔다 (바탕화면 보기를 눌렀을 때 무슨 일이 일어나는지 보려고)
+const zLog = [];
+function startZLog() {
+  let last = null;
+  setInterval(() => {
+    if (!win || win.isDestroyed()) return;
+    const snap = win32.zSnapshot(win, probe);
+    if (snap === null || snap === last) return;
+    last = snap;
+    if (zLog.length < 400) zLog.push({ t: Date.now() - startedAt, raised: desktopRaised, z: snap });
+  }, 250);
+}
+
 async function runSmoke() {
+  startZLog();
   const text = (flagValue('smoke-text') || '').replace(/_/g, ' ');
   await sleep(1500);
   if (text) {
@@ -600,7 +614,7 @@ async function runSmoke() {
 function finishSmoke(extra) {
   try {
     const z = win && !win.isDestroyed() ? win32.zOrder(win) : null;
-    Object.assign(smokeResult, extra, { desktopLog, zOrderAtEnd: z, topmostAtEnd: !!(win && !win.isDestroyed() && win.isAlwaysOnTop()), done: true });
+    Object.assign(smokeResult, extra, { desktopLog, zLog, zOrderAtEnd: z, topmostAtEnd: !!(win && !win.isDestroyed() && win.isAlwaysOnTop()), done: true });
     fs.writeFileSync(path.join(smokeDir, 'smoke.json'), JSON.stringify(smokeResult, null, 2));
   } catch (_) {
     /* 무시 */
