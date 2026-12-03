@@ -523,6 +523,18 @@ function registerIpc() {
     if (typeof url === 'string' && /^https:\/\//.test(url)) shell.openExternal(url);
   });
   ipcMain.on('app:hide', () => hidePanel());
+  ipcMain.on('app:quit', () => {
+    if (smokeDir) {
+      // 점검용: 화면의 X 단추로 꺼졌다는 것을 남긴다
+      try {
+        smokeResult.quitByButton = true;
+        fs.writeFileSync(path.join(smokeDir, 'smoke.json'), JSON.stringify(smokeResult, null, 2));
+      } catch (_) {
+        /* 무시 */
+      }
+    }
+    quit();
+  });
   ipcMain.on('app:ready', (_e, info) => onRendererReady(info || {}));
 }
 
@@ -604,9 +616,9 @@ async function runSmoke() {
   const shot = await win.webContents.capturePage();
   fs.writeFileSync(path.join(smokeDir, 'window.png'), shot.toPNG());
 
-  // 숨김(최소화) ↔ 표시가 되는지
-  hidePanel();
-  await sleep(700);
+  // 숨김(최소화) ↔ 표시가 되는지 — 화면 오른쪽 위의 숨기기 단추를 눌러서 확인한다
+  send({ type: 'smoke', click: 'hideBtn' });
+  await sleep(900);
   smokeResult.minimizedAfterHide = win.isMinimized();
   showPanel();
   await sleep(700);
@@ -632,7 +644,9 @@ function finishSmoke(extra) {
   } catch (_) {
     /* 무시 */
   }
-  quit();
+  // 화면의 X 단추로 끈다. 그래도 안 꺼지면 직접 끈다.
+  send({ type: 'smoke', click: 'quitBtn' });
+  setTimeout(quit, 3000);
 }
 
 // ── 시작 ────────────────────────────────────────────────

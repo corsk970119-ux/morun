@@ -10,6 +10,11 @@
 
 <div id="app" class="panel">
 
+  <div class="win-ctrl">
+    <button id="hideBtn" aria-label="숨기기" title="숨기기 — 작업표시줄 아이콘을 누르면 다시 보여요"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+    <button id="quitBtn" class="close" aria-label="종료" title="종료 — 캘린더를 끕니다"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+
   <header class="head">
     <div class="head-title">
       <h1 id="monthTitle"></h1>
@@ -109,7 +114,7 @@
 <div id="overlay" class="overlay" hidden>
   <div class="overlay-head">
     <h2 id="overlayTitle"></h2>
-    <button id="overlayClose" class="btn icon" aria-label="닫기"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <button id="overlayClose" class="btn">닫기</button>
   </div>
   <div id="overlayBody" class="overlay-body"></div>
 </div>

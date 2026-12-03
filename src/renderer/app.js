@@ -1189,6 +1189,8 @@
     $('goToday').addEventListener('click', goToday);
     $('refreshBtn').addEventListener('click', () => load({ fresh: true }));
     $('settingsBtn').addEventListener('click', openSettings);
+    $('hideBtn').addEventListener('click', () => api.hide());
+    $('quitBtn').addEventListener('click', () => api.quit());
     $('updateBtn').addEventListener('click', () => {
       if ((state.app.update || {}).status === 'ready') api.installUpdate();
     });
@@ -1276,9 +1278,13 @@
         document.body.dataset.side = msg.side;
         requestAnimationFrame(renderGrid);
       } else if (msg.type === 'smoke') {
-        input.focus();
-        input.value = msg.text;
-        renderQuick();
+        if (msg.click) {
+          $(msg.click).click();
+        } else {
+          input.focus();
+          input.value = msg.text;
+          renderQuick();
+        }
       }
     });
   }

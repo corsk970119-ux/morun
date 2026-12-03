@@ -56,6 +56,38 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   gap: 14px;
   border-left: 1px solid rgba(255, 255, 255, 0.1);
 }
+
+/* 오른쪽 위: 숨기기 · 종료. 설정·안내 화면 위에서도 항상 보인다. */
+.win-ctrl {
+  position: fixed;
+  top: 0;
+  right: 0;
+  display: flex;
+  z-index: 40;
+}
+.win-ctrl button {
+  width: 44px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  cursor: pointer;
+}
+.win-ctrl button svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+}
+.win-ctrl button:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.win-ctrl button.close:hover { background: #c42b1c; color: #fff; }
+.win-ctrl button:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-offset: -2px; }
+
 body[data-side='left'] .panel { border-left: 0; border-right: 1px solid rgba(255, 255, 255, 0.1); }
 /* 바탕이 비치는 곳에 바로 얹힌 글자는 밝은 배경화면에서도 읽히게 옅은 그림자를 준다 */
 .head, .weekdays, .num, .col-head, .empty, .more, .foot { text-shadow: 0 0 6px rgba(0, 0, 0, 0.5); }

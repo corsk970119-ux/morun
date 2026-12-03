@@ -26,5 +26,6 @@ contextBridge.exposeInMainWorld('api', {
   openExternal: (url) => ipcRenderer.send('app:openExternal', url),
   ready: (info) => ipcRenderer.send('app:ready', info),
   hide: () => ipcRenderer.send('app:hide'),
+  quit: () => ipcRenderer.send('app:quit'),
   onCommand: (fn) => ipcRenderer.on('cmd', (_e, msg) => fn(msg)),
 });
