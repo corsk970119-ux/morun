@@ -98,7 +98,7 @@ function publicState() {
     hasSecret: !!config.getSecret('clientSecret'),
     email: config.get('email') || '',
     version: app.getVersion(),
-    updateReady: updater.status().readyVersion,
+    update: updater.getState(),
     packaged: app.isPackaged,
     platform: process.platform,
   };
@@ -318,8 +318,8 @@ function trayMenu() {
       click: (item) => applySettings({ autoLaunch: item.checked }),
     },
     { type: 'separator' },
-    ...(updater.status().readyVersion
-      ? [{ label: `새 버전 ${updater.status().readyVersion} 설치하고 다시 시작`, click: () => updater.install(true) }]
+    ...(updater.getState().status === 'ready'
+      ? [{ label: `새 버전 ${updater.getState().version} 설치하고 다시 시작`, click: () => updater.install(true) }]
       : [{ label: '업데이트 확인', enabled: app.isPackaged, click: () => checkUpdate(true) }]),
     { label: '종료', click: () => quit() },
   ]);
@@ -369,24 +369,25 @@ async function checkUpdate(announce) {
   refreshTray();
   if (!announce) return r;
   const text =
-    r.status === 'ready' ? `새 버전 ${r.version}을 받아 뒀어요.`
-    : r.status === 'downloading' ? `새 버전 ${r.version}을 받는 중이에요. 다 받으면 알려 드릴게요.`
-    : r.status === 'latest' ? `지금 버전(${r.current})이 최신이에요.`
-    : r.status === 'error' ? r.message
+    r.result === 'ready' ? `새 버전(${r.version})을 받아 뒀어요. 캘린더 아래의 [새 버전] 단추를 누르세요.`
+    : r.result === 'downloading' ? `새 버전(${r.version})을 받는 중이에요.`
+    : r.result === 'latest' ? `지금 버전(${r.current})이 최신이에요.`
+    : r.result === 'error' ? r.message
     : '설치본에서만 업데이트를 확인할 수 있어요.';
   showPanel();
-  send({ type: 'toast', text, error: r.status === 'error' });
+  send({ type: 'toast', text, error: r.result === 'error' });
   return r;
 }
 
 function startUpdater() {
-  const ok = updater.init((version) => {
+  // 상태가 바뀔 때마다(새 버전 발견 → 받는 중 → 설치 준비) 화면의 [새 버전] 단추에 알린다
+  const ok = updater.init((st) => {
     refreshTray();
-    send({ type: 'update', version });
+    send({ type: 'update', state: st });
   });
   if (!ok || smokeDir) return;
-  setTimeout(() => checkUpdate(false), 20 * 1000);
-  setInterval(() => checkUpdate(false), 4 * 60 * 60 * 1000);
+  setTimeout(() => checkUpdate(false), 15 * 1000);
+  setInterval(() => checkUpdate(false), 10 * 60 * 1000); // 10분마다 새 버전 확인
 }
 
 // ── 설정 ────────────────────────────────────────────────
@@ -500,13 +501,14 @@ async function runSmokeUpdate() {
   const write = (obj) => fs.writeFileSync(path.join(smokeDir, 'update.json'), JSON.stringify(Object.assign({ from }, obj), null, 2));
   const first = await updater.check();
   write({ phase: 'checked', check: first });
-  if (first.status !== 'downloading' && first.status !== 'ready') {
+  if (first.result !== 'downloading' && first.result !== 'ready') {
     await sleep(1000);
     return quit();
   }
-  for (let i = 0; i < 300 && !updater.status().readyVersion; i++) await sleep(1000);
-  const ready = updater.status().readyVersion;
-  write({ phase: ready ? 'downloaded' : 'timeout', check: first, to: ready, status: updater.status() });
+  for (let i = 0; i < 300 && updater.getState().status !== 'ready'; i++) await sleep(1000);
+  const st = updater.getState();
+  const ready = st.status === 'ready' ? st.version : null;
+  write({ phase: ready ? 'downloaded' : 'timeout', check: first, to: ready, status: st });
   if (ready) updater.install(false);
   else quit();
 }
@@ -533,7 +535,7 @@ async function runSmoke() {
     zOrder: win32.zOrder(win),
     probe: !!probe,
     version: app.getVersion(),
-    updater: updater.status(),
+    updater: updater.getState(),
   };
   const shot = await win.webContents.capturePage();
   fs.writeFileSync(path.join(smokeDir, 'window.png'), shot.toPNG());

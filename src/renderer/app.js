@@ -387,6 +387,26 @@
     else status.textContent = '';
     status.title = state.error || '';
     $('refreshBtn').classList.toggle('spin', state.loading);
+    renderUpdate();
+  }
+
+  // 창 안에서 업데이트: 새 버전을 받는 중이면 진행률, 다 받으면 누를 수 있는 단추
+  function renderUpdate() {
+    const btn = $('updateBtn');
+    const up = (state.app && state.app.update) || {};
+    if (up.status === 'ready') {
+      btn.hidden = false;
+      btn.disabled = false;
+      btn.textContent = `새 버전 ${up.version} 설치`;
+      btn.title = '누르면 설치하고 다시 켜져요. 10초쯤 걸려요.';
+    } else if (up.status === 'downloading') {
+      btn.hidden = false;
+      btn.disabled = true;
+      btn.textContent = `새 버전 받는 중 ${up.percent || 0}%`;
+      btn.title = '다 받으면 누를 수 있어요.';
+    } else {
+      btn.hidden = true;
+    }
   }
 
   function renderAll() {
@@ -1046,26 +1066,33 @@
     alpha.addEventListener('change', () => saveSettings({ opacity: alpha.value / 100 }));
 
     // 업데이트
-    const upMsg = el('p', null, app.updateReady
-      ? `새 버전 ${app.updateReady}을 받아 뒀어요.`
-      : '새 버전이 나오면 자동으로 받아 두고 알려 드려요.');
-    const upBtn = el('button', 'btn', app.updateReady ? '지금 설치하고 다시 시작' : '업데이트 확인');
+    const upText = (r) => {
+      const st = r.status || (state.app.update || {}).status;
+      if (st === 'ready') return `새 버전(${r.version})을 받아 뒀어요. 누르면 설치하고 다시 켜져요.`;
+      if (st === 'downloading') return `새 버전(${r.version})을 받는 중이에요 (${r.percent || 0}%). 다 받으면 캘린더 아래 단추를 누를 수 있어요.`;
+      if (r.result === 'latest') return `지금 버전(${r.current})이 최신이에요.`;
+      if (r.result === 'error') return r.message;
+      if (r.result === 'dev') return '설치본에서만 업데이트를 확인할 수 있어요.';
+      return '10분마다 새 버전을 확인해요. 새 버전이 있으면 캘린더 아래에 [새 버전] 단추가 떠요.';
+    };
+    const up0 = app.update || {};
+    const upMsg = el('p', null, upText(up0));
+    const upBtn = el('button', 'btn' + (up0.status === 'ready' ? ' primary' : ''), up0.status === 'ready' ? '지금 설치하고 다시 시작' : '업데이트 확인');
     upBtn.type = 'button';
     upBtn.disabled = !app.packaged;
     upBtn.addEventListener('click', async () => {
-      if (state.app.updateReady) return api.installUpdate();
+      if ((state.app.update || {}).status === 'ready') return api.installUpdate();
       upBtn.disabled = true;
       upMsg.textContent = '확인하는 중…';
       try {
         const r = await api.checkUpdate();
+        state.app.update = { enabled: r.enabled, status: r.status, version: r.version, percent: r.percent };
+        upMsg.textContent = upText(r);
         if (r.status === 'ready') {
-          state.app.updateReady = r.version;
-          upMsg.textContent = `새 버전 ${r.version}을 받아 뒀어요.`;
           upBtn.textContent = '지금 설치하고 다시 시작';
-        } else if (r.status === 'downloading') upMsg.textContent = `새 버전 ${r.version}을 받는 중이에요. 다 받으면 알려 드릴게요.`;
-        else if (r.status === 'latest') upMsg.textContent = `지금 버전(${r.current})이 최신이에요.`;
-        else if (r.status === 'error') upMsg.textContent = r.message;
-        else upMsg.textContent = '설치본에서만 업데이트를 확인할 수 있어요.';
+          upBtn.classList.add('primary');
+        }
+        renderUpdate();
       } catch (e) {
         upMsg.textContent = e.message;
       }
@@ -1141,6 +1168,9 @@
     $('goToday').addEventListener('click', goToday);
     $('refreshBtn').addEventListener('click', () => load());
     $('settingsBtn').addEventListener('click', openSettings);
+    $('updateBtn').addEventListener('click', () => {
+      if ((state.app.update || {}).status === 'ready') api.installUpdate();
+    });
 
     const input = $('quickInput');
     input.addEventListener('input', renderQuick);
@@ -1212,9 +1242,13 @@
         applyLook();
         renderAll();
       } else if (msg.type === 'update') {
-        // 새 버전을 다 받았다. 눌러서 바로 설치하거나, 그냥 두면 앱을 끌 때 설치된다.
-        state.app.updateReady = msg.version;
-        toast(`새 버전 ${msg.version}을 받아 뒀어요.`, { sticky: true, action: '지금 다시 시작', onAction: () => api.installUpdate() });
+        // 새 버전 발견 → 받는 중 → 설치 준비. 바닥줄의 [새 버전] 단추가 바뀐다.
+        const before = (state.app.update || {}).status;
+        state.app.update = msg.state;
+        renderUpdate();
+        if (msg.state.status === 'ready' && before !== 'ready') {
+          toast(`새 버전(${msg.state.version})을 받아 뒀어요.`, { action: '지금 설치', onAction: () => api.installUpdate() });
+        }
       } else if (msg.type === 'toast') {
         toast(msg.text, { error: !!msg.error });
       } else if (msg.type === 'layout') {
