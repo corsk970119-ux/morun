@@ -23,7 +23,7 @@ function explain(status, body) {
   const err = (body && body.error) || {};
   const reason = (err.errors && err.errors[0] && err.errors[0].reason) || err.status || '';
   const msg = typeof err === 'string' ? err : err.message || '';
-  if (status === 401) return new GoogleError('구글 로그인이 만료됐어요. 설정에서 다시 연결해 주세요.', 'auth');
+  if (status === 401) return new GoogleError('구글 로그인이 만료됐어요. 다시 로그인해 주세요.', 'auth');
   if (status === 403 && /accessNotConfigured|SERVICE_DISABLED/i.test(reason + msg)) {
     return new GoogleError('Google Cloud 프로젝트에서 "Google Calendar API"를 켜야 해요.', 'api-disabled');
   }
@@ -173,7 +173,7 @@ class GoogleCalendar {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
       if (body.error === 'invalid_grant') {
-        throw new GoogleError('구글 로그인이 만료됐어요. 설정에서 다시 연결해 주세요.', 'auth');
+        throw new GoogleError('구글 로그인이 만료됐어요. 다시 로그인해 주세요.', 'auth');
       }
       if (body.error === 'invalid_client') {
         throw new GoogleError('클라이언트 ID 또는 보안 비밀번호가 맞지 않아요.', 'client');

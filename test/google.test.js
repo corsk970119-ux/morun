@@ -117,7 +117,7 @@ test('오류: 401이면 토큰을 다시 받아 한 번 더, 로그인 만료·A
   assert.equal(calls, 2);
 
   const expired = makeClient([[(e) => e.path === '/token', () => ({ status: 400, body: { error: 'invalid_grant' } })]], []);
-  await assert.rejects(expired.g.listCalendars(), (e) => e.code === 'auth' && /다시 연결/.test(e.message));
+  await assert.rejects(expired.g.listCalendars(), (e) => e.code === 'auth' && /다시 로그인/.test(e.message));
 
   const disabled = makeClient(
     [tokenRoute, [(e) => e.path.endsWith('/calendarList'), () => ({ status: 403, body: { error: { message: 'Calendar API has not been used', errors: [{ reason: 'accessNotConfigured' }] } } })]],
