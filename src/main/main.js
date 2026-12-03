@@ -40,6 +40,9 @@ let demo = null;
 let lastRestore = 0;
 let probe = null; // 바탕화면 보기 감지용 보이지 않는 창
 let desktopRaised = false; // 지금 "바탕화면 보기" 상태인지
+let lastRaiseFlip = 0; // 바탕화면 보기 상태가 마지막으로 바뀐 시각
+let lastMinimize = 0;
+let hiddenByUser = false; // 사용자가 직접 숨겼는지 (바탕화면 보기 때문에 최소화된 것과 구분)
 const desktopLog = [];
 const startedAt = Date.now();
 let rendererReady = false;
@@ -152,8 +155,14 @@ function createWindow() {
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 
   // 숨김 = 최소화. 최소화해도 작업표시줄 단추는 남는다.
-  win.on('minimize', () => refreshTray());
+  win.on('minimize', () => {
+    lastMinimize = Date.now();
+    // 바탕화면 보기가 막 시작된 참이면 사용자가 숨긴 게 아니다
+    if (!hiddenByUser && desktopRaised && Date.now() - lastRaiseFlip < 1500) liftForDesktop();
+    refreshTray();
+  });
   win.on('restore', () => {
+    hiddenByUser = false;
     lastRestore = Date.now();
     applyBounds();
     win.setAlwaysOnTop(desktopRaised);
@@ -170,7 +179,8 @@ function createWindow() {
     const p = screen.getCursorScreenPoint();
     const d = screen.getDisplayNearestPoint(p);
     const inside = (r) => p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height;
-    if (inside(d.bounds) && !inside(d.workArea)) win.minimize();
+    if (inside(d.bounds) && !inside(d.workArea)) hidePanel();
+    else pin(); // 활성화돼도 다른 창 위로 올라오지 않게 바로 맨 아래로 (키보드 입력은 그대로 받는다)
   });
   win.on('closed', () => {
     win = null;
@@ -200,10 +210,15 @@ function watchShowDesktop() {
     const raised = win32.isDesktopRaised(probe);
     if (raised === desktopRaised) return;
     desktopRaised = raised;
-    desktopLog.push({ t: Date.now() - startedAt, raised });
-    if (win.isMinimized()) return;
+    lastRaiseFlip = Date.now();
+    desktopLog.push({ t: Date.now() - startedAt, raised, minimized: win.isMinimized() });
     if (raised) {
-      win.setAlwaysOnTop(true);
+      // 바탕화면 보기는 최소화할 수 있는 창을 먼저 최소화한다. 방금 그렇게 최소화됐다면 다시 꺼낸다.
+      if (win.isMinimized()) {
+        if (!hiddenByUser && Date.now() - lastMinimize < 1500) liftForDesktop();
+      } else {
+        win.setAlwaysOnTop(true);
+      }
     } else {
       win.setAlwaysOnTop(false);
       win32.sendToBottom(probe);
@@ -212,12 +227,22 @@ function watchShowDesktop() {
   }, 300);
 }
 
+// 바탕화면 보기 상태에서 캘린더만 다시 보이게 한다 (포커스는 가져오지 않는다)
+function liftForDesktop() {
+  if (!win || win.isDestroyed()) return;
+  win.showInactive();
+  if (win.isMinimized()) win.restore();
+  win.setAlwaysOnTop(true);
+  desktopLog.push({ t: Date.now() - startedAt, lifted: true, minimized: win.isMinimized() });
+}
+
 function isShown() {
   return !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized();
 }
 
 function showPanel() {
   if (!win || win.isDestroyed()) return;
+  hiddenByUser = false;
   lastRestore = Date.now();
   if (win.isMinimized()) win.restore();
   else if (!win.isVisible()) win.showInactive();
@@ -227,6 +252,7 @@ function showPanel() {
 
 function hidePanel() {
   if (!win || win.isDestroyed()) return;
+  hiddenByUser = true;
   win.minimize();
   refreshTray();
 }

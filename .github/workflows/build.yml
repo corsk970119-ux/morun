@@ -59,7 +59,7 @@ jobs:
           $exe = (Resolve-Path "dist\win-unpacked\DesktopCalendar.exe").Path
           $flat = (New-Item -ItemType Directory -Force "check-out").FullName
           $out = Join-Path $env:RUNNER_TEMP "check"
-          $list = @("--smoke=$out", "--smoke-text=오후_5시_병원", "--smoke-hold=24000")
+          $list = @("--smoke=$out", "--smoke-text=오후_5시_병원", "--smoke-hold=27000")
           $p = Start-Process -FilePath $exe -ArgumentList $list -PassThru
           $deadline = (Get-Date).AddSeconds(90)
           while (-not (Test-Path "$out\smoke.json") -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
@@ -79,9 +79,11 @@ jobs:
           Shot "$out\4-with-window.png"
           Stop-Process -Id $n.Id -Force -ErrorAction SilentlyContinue
           Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          Shot "$out\5-after-window-closed.png"
           $p.WaitForExit(60000) | Out-Null
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
-          foreach ($f in @("smoke.json", "window.png", "1-desktop.png", "2-showdesktop-on.png", "3-showdesktop-off.png", "4-with-window.png")) {
+          foreach ($f in @("smoke.json", "window.png", "1-desktop.png", "2-showdesktop-on.png", "3-showdesktop-off.png", "4-with-window.png", "5-after-window-closed.png")) {
             if (Test-Path "$out\$f") { Copy-Item "$out\$f" (Join-Path $flat $f) }
           }
           Get-Content "$out\smoke.json" -ErrorAction SilentlyContinue
