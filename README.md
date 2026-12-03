@@ -14,7 +14,7 @@
 
 ## 받기
 
-[DesktopCalendar-Setup.exe](https://github.com/corsk970119-ux/morun/releases/download/latest-build/DesktopCalendar-Setup.exe)를 받아 실행합니다. ([릴리스 페이지](https://github.com/corsk970119-ux/morun/releases/tag/latest-build))
+[DesktopCalendar-Setup.exe](https://github.com/corsk970119-ux/morun/releases/latest/download/DesktopCalendar-Setup.exe)를 받아 실행합니다. ([릴리스 페이지](https://github.com/corsk970119-ux/morun/releases/latest))
 
 "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요. 서명이 없는 개인 제작 프로그램이라 뜨는 경고입니다.
 

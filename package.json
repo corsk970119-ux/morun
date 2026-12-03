@@ -52,7 +52,7 @@
     "publish": [
       {
         "provider": "generic",
-        "url": "https://github.com/corsk970119-ux/morun/releases/download/latest-build/"
+        "url": "https://github.com/corsk970119-ux/morun/releases/latest/download/"
       }
     ]
   }
