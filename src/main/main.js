@@ -1,0 +1,485 @@
+// 바탕화면 캘린더 — 메인 프로세스
+// 창 배치(화면 1/3, 다른 창 아래), 작업표시줄·트레이 동작, 구글 캘린더 호출을 맡는다.
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, nativeImage, safeStorage, net } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { Config } = require('./config');
+const { GoogleCalendar } = require('./google');
+const { DemoCalendar } = require('./demo');
+const win32 = require('./win32');
+
+const argv = process.argv.slice(1);
+const hasFlag = (name) => argv.includes('--' + name);
+const flagValue = (name) => {
+  const hit = argv.find((a) => a.startsWith('--' + name + '='));
+  return hit ? hit.slice(name.length + 3) : null;
+};
+
+const APP_NAME = '바탕화면 캘린더';
+const DESIGN_W = 640; // 시안 기준 크기 (1920×1080 화면의 1/3)
+const DESIGN_H = 1032;
+const SIZES = { quarter: 1 / 4, third: 1 / 3, half: 1 / 2 };
+const ICON_PATH = path.join(__dirname, '..', '..', 'build', 'icon.png');
+
+const smokeDir = flagValue('smoke'); // 자동 점검 모드: 결과를 이 폴더에 남기고 종료
+const forceDemo = hasFlag('demo') || !!smokeDir;
+
+if (smokeDir) {
+  fs.mkdirSync(smokeDir, { recursive: true });
+  app.setPath('userData', path.join(smokeDir, 'userdata'));
+}
+
+if (process.platform === 'win32') app.setAppUserModelId('com.morun.desktopcalendar');
+app.commandLine.appendSwitch('lang', 'ko'); // 날짜·시간 입력 칸을 한국어 형식으로
+
+let win = null;
+let tray = null;
+let config = null;
+let google = null;
+let demo = null;
+let lastRestore = 0;
+let rendererReady = false;
+
+// ── 한 번에 하나만 실행 ─────────────────────────────────
+if (!smokeDir && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', (_e, args) => handleCommand(args));
+  app.whenReady().then(start);
+}
+
+function handleCommand(args) {
+  if (args.includes('--quit')) return quit();
+  if (args.includes('--toggle')) return toggle();
+  if (args.includes('--refresh')) return send({ type: 'refresh' });
+  if (args.includes('--settings')) {
+    showPanel();
+    return send({ type: 'settings' });
+  }
+  showPanel(); // 그냥 다시 실행하면 캘린더를 보여 준다
+}
+
+function isDemo() {
+  return forceDemo || !!config.get('demo');
+}
+
+function provider() {
+  if (isDemo()) {
+    if (!demo) demo = new DemoCalendar();
+    return demo;
+  }
+  return google;
+}
+
+function publicState() {
+  return {
+    settings: {
+      side: config.get('side'),
+      size: config.get('size'),
+      autoLaunch: !!config.get('autoLaunch'),
+      hiddenCalendars: config.get('hiddenCalendars') || [],
+      defaultCalendarId: config.get('defaultCalendarId'),
+    },
+    connected: google.connected,
+    demo: isDemo(),
+    forceDemo,
+    clientId: config.get('clientId') || '',
+    hasSecret: !!config.getSecret('clientSecret'),
+    email: config.get('email') || '',
+    version: app.getVersion(),
+    packaged: app.isPackaged,
+    platform: process.platform,
+  };
+}
+
+// ── 창 ──────────────────────────────────────────────────
+function panelBounds() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  const frac = SIZES[config.get('size')] || SIZES.third;
+  const width = Math.max(320, Math.round(wa.width * frac));
+  const x = config.get('side') === 'left' ? wa.x : wa.x + wa.width - width;
+  return { x, y: wa.y, width, height: wa.height };
+}
+
+function applyBounds() {
+  if (!win || win.isDestroyed()) return;
+  const b = panelBounds();
+  if (!win.isMinimized()) win.setBounds(b);
+  // 시안(640×1032) 비율대로 통째로 확대·축소
+  const zoom = Math.max(0.5, Math.min(2.5, Math.min(b.width / DESIGN_W, b.height / DESIGN_H)));
+  win.webContents.setZoomFactor(zoom);
+  send({ type: 'layout', side: config.get('side') });
+}
+
+function createWindow() {
+  const b = panelBounds();
+  win = new BrowserWindow({
+    ...b,
+    title: APP_NAME,
+    icon: ICON_PATH,
+    show: false,
+    frame: false,
+    resizable: false,
+    movable: false,
+    maximizable: false,
+    fullscreenable: false,
+    minimizable: true,
+    skipTaskbar: false,
+    hasShadow: false,
+    roundedCorners: false,
+    backgroundColor: '#0f141c',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+      backgroundThrottling: false,
+    },
+  });
+  win.setMenu(null);
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.on('did-finish-load', () => {
+    applyBounds();
+    // 화면 쪽에서 준비 신호가 안 와도 2초 뒤에는 보여 준다
+    setTimeout(() => !rendererReady && onRendererReady({}), 2000);
+  });
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+
+  // 숨김 = 최소화. 최소화해도 작업표시줄 단추는 남는다.
+  win.on('minimize', () => refreshTray());
+  win.on('restore', () => {
+    lastRestore = Date.now();
+    applyBounds();
+    pin();
+    refreshTray();
+    send({ type: 'refresh' });
+  });
+  win.on('show', () => pin());
+  win.on('blur', () => pin());
+  win.on('focus', () => {
+    // 캘린더가 보이는 상태에서 작업표시줄 단추를 누르면 Windows는 창을 "활성화"만 한다.
+    // 그 경우(마우스가 작업표시줄 위)에는 한 번 클릭으로 숨겨지도록 최소화한다.
+    if (process.platform !== 'win32' || Date.now() - lastRestore < 600) return;
+    const p = screen.getCursorScreenPoint();
+    const d = screen.getDisplayNearestPoint(p);
+    const inside = (r) => p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height;
+    if (inside(d.bounds) && !inside(d.workArea)) win.minimize();
+  });
+  win.on('closed', () => {
+    win = null;
+    app.quit();
+  });
+}
+
+function pin() {
+  if (!win || win.isDestroyed() || win.isMinimized()) return false;
+  return win32.sendToBottom(win);
+}
+
+function isShown() {
+  return !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized();
+}
+
+function showPanel() {
+  if (!win || win.isDestroyed()) return;
+  lastRestore = Date.now();
+  if (win.isMinimized()) win.restore();
+  else if (!win.isVisible()) win.showInactive();
+  pin();
+  refreshTray();
+}
+
+function hidePanel() {
+  if (!win || win.isDestroyed()) return;
+  win.minimize();
+  refreshTray();
+}
+
+function toggle() {
+  if (isShown()) hidePanel();
+  else showPanel();
+}
+
+function send(msg) {
+  if (win && !win.isDestroyed() && rendererReady) win.webContents.send('cmd', msg);
+}
+
+function quit() {
+  if (tray) tray.destroy();
+  tray = null;
+  app.quit();
+}
+
+// ── 트레이 · 작업표시줄 ─────────────────────────────────
+function trayMenu() {
+  const s = config.get('side');
+  const z = config.get('size');
+  const set = (patch) => () => applySettings(patch);
+  return Menu.buildFromTemplate([
+    { label: '바탕화면에 표시', type: 'checkbox', checked: isShown(), click: () => toggle() },
+    { type: 'separator' },
+    {
+      label: '위치',
+      submenu: [
+        { label: '왼쪽', type: 'radio', checked: s === 'left', click: set({ side: 'left' }) },
+        { label: '오른쪽', type: 'radio', checked: s !== 'left', click: set({ side: 'right' }) },
+      ],
+    },
+    {
+      label: '크기',
+      submenu: [
+        { label: '화면의 1/4', type: 'radio', checked: z === 'quarter', click: set({ size: 'quarter' }) },
+        { label: '화면의 1/3', type: 'radio', checked: z !== 'quarter' && z !== 'half', click: set({ size: 'third' }) },
+        { label: '화면의 1/2', type: 'radio', checked: z === 'half', click: set({ size: 'half' }) },
+      ],
+    },
+    { type: 'separator' },
+    { label: '지금 새로고침', click: () => send({ type: 'refresh' }) },
+    {
+      label: '캘린더 설정',
+      click: () => {
+        showPanel();
+        send({ type: 'settings' });
+      },
+    },
+    {
+      label: 'Windows 시작 시 자동 실행',
+      type: 'checkbox',
+      checked: !!config.get('autoLaunch'),
+      enabled: app.isPackaged,
+      click: (item) => applySettings({ autoLaunch: item.checked }),
+    },
+    { type: 'separator' },
+    { label: '종료', click: () => quit() },
+  ]);
+}
+
+function createTray() {
+  try {
+    const img = nativeImage.createFromPath(ICON_PATH).resize({ width: 16, height: 16 });
+    tray = new Tray(img);
+    tray.setToolTip(APP_NAME);
+    tray.on('click', () => toggle());
+    refreshTray();
+  } catch (e) {
+    console.error('트레이 아이콘을 만들지 못했어요:', e.message);
+  }
+}
+
+function refreshTray() {
+  if (tray && !tray.isDestroyed()) tray.setContextMenu(trayMenu());
+}
+
+function setJumpList() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  const task = (args, title, description) => ({
+    program: process.execPath,
+    arguments: args,
+    iconPath: process.execPath,
+    iconIndex: 0,
+    title,
+    description,
+  });
+  try {
+    app.setUserTasks([
+      task('--toggle', '바탕화면에 표시 / 숨기기', '캘린더를 바탕화면에서 숨기거나 다시 보여 줍니다'),
+      task('--refresh', '지금 새로고침', '일정을 다시 불러옵니다'),
+      task('--settings', '캘린더 설정', '설정을 엽니다'),
+      task('--quit', '종료', '바탕화면 캘린더를 끝냅니다'),
+    ]);
+  } catch (_) {
+    /* 점프 목록은 없어도 된다 */
+  }
+}
+
+// ── 설정 ────────────────────────────────────────────────
+function applySettings(patch) {
+  const allowed = {};
+  if (patch.side === 'left' || patch.side === 'right') allowed.side = patch.side;
+  if (patch.size in SIZES) allowed.size = patch.size;
+  if (typeof patch.autoLaunch === 'boolean') allowed.autoLaunch = patch.autoLaunch;
+  if (Array.isArray(patch.hiddenCalendars)) allowed.hiddenCalendars = patch.hiddenCalendars.map(String);
+  if ('defaultCalendarId' in patch) allowed.defaultCalendarId = patch.defaultCalendarId ? String(patch.defaultCalendarId) : null;
+  config.set(allowed);
+  if ('autoLaunch' in allowed && app.isPackaged) {
+    try {
+      app.setLoginItemSettings({ openAtLogin: allowed.autoLaunch });
+    } catch (_) {
+      /* 무시 */
+    }
+  }
+  if ('side' in allowed || 'size' in allowed) {
+    applyBounds();
+    pin();
+  }
+  refreshTray();
+  send({ type: 'state', state: publicState() });
+  return publicState();
+}
+
+// ── 화면과 주고받기 ─────────────────────────────────────
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (_e, payload) => {
+    try {
+      return { ok: true, data: await fn(payload) };
+    } catch (e) {
+      return { ok: false, error: (e && e.message) || String(e), code: e && e.code };
+    }
+  });
+}
+
+function registerIpc() {
+  handle('app:getState', () => publicState());
+  handle('cal:load', ({ timeMin, timeMax }) =>
+    provider()
+      .load(timeMin, timeMax, config.get('hiddenCalendars') || [])
+      .then((r) => Object.assign(r, { updatedAt: Date.now() }))
+  );
+  handle('cal:create', (ev) => provider().create(ev));
+  handle('cal:update', ({ calendarId, id, patch }) => provider().update(calendarId, id, patch));
+  handle('cal:delete', ({ calendarId, id }) => provider().remove(calendarId, id));
+  handle('auth:connect', async ({ clientId, clientSecret }) => {
+    clientId = String(clientId || '').trim();
+    clientSecret = String(clientSecret || '').trim() || config.getSecret('clientSecret');
+    if (!clientId || !clientSecret) throw new Error('클라이언트 ID와 보안 비밀번호를 모두 입력해 주세요.');
+    await google.connect(clientId, clientSecret);
+    config.set({ demo: false });
+    showPanel();
+    return publicState();
+  });
+  handle('auth:cancel', () => {
+    google.cancelConnect();
+    return true;
+  });
+  handle('auth:disconnect', () => {
+    google.disconnect();
+    return publicState();
+  });
+  handle('demo:set', (on) => {
+    config.set({ demo: !!on });
+    return publicState();
+  });
+  handle('settings:set', (patch) => applySettings(patch || {}));
+
+  ipcMain.on('app:setIcon', (_e, { small, large }) => {
+    try {
+      if (tray && !tray.isDestroyed() && small) tray.setImage(nativeImage.createFromDataURL(small));
+      if (win && !win.isDestroyed() && large && process.platform === 'win32') win.setIcon(nativeImage.createFromDataURL(large));
+    } catch (_) {
+      /* 아이콘 갱신 실패는 무시 */
+    }
+  });
+  ipcMain.on('app:openExternal', (_e, url) => {
+    if (typeof url === 'string' && /^https:\/\//.test(url)) shell.openExternal(url);
+  });
+  ipcMain.on('app:hide', () => hidePanel());
+  ipcMain.on('app:ready', (_e, info) => onRendererReady(info || {}));
+}
+
+function onRendererReady() {
+  if (rendererReady) return;
+  rendererReady = true;
+  if (win && !win.isDestroyed()) {
+    win.showInactive();
+    if (hasFlag('desktop-owner')) win32.attachToDesktop(win);
+    pin();
+  }
+  refreshTray();
+  if (smokeDir) runSmoke().catch((e) => finishSmoke({ error: String((e && e.stack) || e) }));
+}
+
+// ── 자동 점검(--smoke=폴더) ─────────────────────────────
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let smokeResult = {};
+
+async function runSmoke() {
+  const text = (flagValue('smoke-text') || '').replace(/_/g, ' ');
+  await sleep(1500);
+  if (text) {
+    send({ type: 'smoke', text });
+    await sleep(700);
+  }
+  const b = win.getBounds();
+  const display = screen.getPrimaryDisplay();
+  smokeResult = {
+    platform: process.platform,
+    electron: process.versions.electron,
+    bounds: b,
+    workArea: display.workArea,
+    scaleFactor: display.scaleFactor,
+    zoom: win.webContents.getZoomFactor(),
+    visible: win.isVisible(),
+    koffi: win32.status(),
+    pinResult: pin(),
+    zOrder: win32.zOrder(win),
+    desktopOwner: hasFlag('desktop-owner'),
+  };
+  const shot = await win.webContents.capturePage();
+  fs.writeFileSync(path.join(smokeDir, 'window.png'), shot.toPNG());
+
+  // 숨김(최소화) ↔ 표시가 되는지
+  hidePanel();
+  await sleep(700);
+  smokeResult.minimizedAfterHide = win.isMinimized();
+  showPanel();
+  await sleep(700);
+  smokeResult.shownAfterShow = isShown();
+  smokeResult.boundsAfterShow = win.getBounds();
+  smokeResult.zOrderAfterShow = win32.zOrder(win);
+
+  // 바깥에서 바탕화면 전체를 찍을 시간을 준 뒤 종료
+  const hold = Number(flagValue('smoke-hold') || 0);
+  fs.writeFileSync(path.join(smokeDir, 'smoke.json'), JSON.stringify(smokeResult, null, 2));
+  if (hold > 0) await sleep(hold);
+  finishSmoke({});
+}
+
+function finishSmoke(extra) {
+  try {
+    fs.writeFileSync(path.join(smokeDir, 'smoke.json'), JSON.stringify(Object.assign(smokeResult, extra, { done: true }), null, 2));
+  } catch (_) {
+    /* 무시 */
+  }
+  quit();
+}
+
+// ── 시작 ────────────────────────────────────────────────
+function start() {
+  config = new Config(app.getPath('userData'), safeStorage);
+  google = new GoogleCalendar({
+    fetch: (url, init) => net.fetch(url, init),
+    openExternal: (url) => shell.openExternal(url),
+    getAuth: () => ({
+      clientId: config.get('clientId'),
+      clientSecret: config.getSecret('clientSecret'),
+      refreshToken: config.getSecret('refreshToken'),
+    }),
+    saveAuth: (a) => {
+      if ('clientId' in a) config.set({ clientId: a.clientId });
+      if ('clientSecret' in a) config.setSecret('clientSecret', a.clientSecret);
+      if ('refreshToken' in a) config.setSecret('refreshToken', a.refreshToken);
+      if ('email' in a) config.set({ email: a.email });
+    },
+  });
+
+  registerIpc();
+  createWindow();
+  createTray();
+  setJumpList();
+
+  screen.on('display-metrics-changed', () => {
+    applyBounds();
+    pin();
+  });
+  screen.on('display-added', applyBounds);
+  screen.on('display-removed', applyBounds);
+
+  app.on('window-all-closed', () => app.quit());
+}
+
+process.on('uncaughtException', (e) => {
+  console.error(e);
+  if (smokeDir) finishSmoke({ error: String((e && e.stack) || e) });
+});

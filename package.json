@@ -1,0 +1,52 @@
+{
+  "name": "desktop-calendar",
+  "version": "2.0.0",
+  "description": "바탕화면 1/3에 띄워 두는 구글 캘린더 위젯",
+  "main": "src/main/main.js",
+  "author": "morun",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "demo": "electron . --demo",
+    "test": "node --test",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "dependencies": {
+    "koffi": "^3.4.0"
+  },
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.morun.desktopcalendar",
+    "productName": "DesktopCalendar",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/koffi/**",
+      "node_modules/@koromix/**"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "DesktopCalendar-Setup.${ext}",
+      "shortcutName": "바탕화면 캘린더",
+      "createDesktopShortcut": false,
+      "runAfterFinish": true
+    }
+  }
+}

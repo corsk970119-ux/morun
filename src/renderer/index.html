@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'">
+<title>바탕화면 캘린더</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div id="app" class="panel">
+
+  <header class="head">
+    <div class="head-title">
+      <h1 id="monthTitle"></h1>
+      <p id="todayLine"></p>
+    </div>
+    <div class="nav">
+      <button id="prevMonth" class="btn icon" aria-label="이전 달"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <button id="goToday" class="btn">오늘</button>
+      <button id="nextMonth" class="btn icon" aria-label="다음 달"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+    </div>
+  </header>
+
+  <section class="month" aria-label="월간 달력">
+    <div class="weekdays" aria-hidden="true">
+      <span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span><span class="sun">일</span>
+    </div>
+    <div id="grid" class="grid"></div>
+  </section>
+
+  <section id="days" class="days" aria-label="날짜별 일정"></section>
+
+  <section class="quick">
+    <div id="preview" class="preview" hidden></div>
+    <form id="quickForm" class="quick-bar" autocomplete="off">
+      <button type="button" id="ctxChip" class="ctx-chip" hidden></button>
+      <input id="quickInput" type="text" spellcheck="false" maxlength="200" aria-label="일정 빠른 추가" placeholder="오후 5시 병원 — 이렇게 적고 Enter">
+      <button type="submit" id="quickSend" class="send" aria-label="일정 추가" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+    </form>
+  </section>
+
+  <footer class="foot">
+    <div id="legend" class="legend"></div>
+    <div class="foot-right">
+      <span id="status"></span>
+      <button id="refreshBtn" class="mini" aria-label="지금 새로고침"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/></svg></button>
+      <button id="settingsBtn" class="mini" aria-label="설정"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+    </div>
+  </footer>
+</div>
+
+<div id="toast" class="toast" role="status" hidden>
+  <span id="toastText"></span>
+  <button id="toastAction" class="toast-action" hidden></button>
+</div>
+
+<!-- 일정 수정 -->
+<div id="modal" class="modal" hidden>
+  <form id="editForm" class="sheet" autocomplete="off">
+    <div class="sheet-head">
+      <h2 id="editHeading">일정 수정</h2>
+      <span id="editCal" class="cal-tag"></span>
+    </div>
+    <label class="field">
+      <span>제목</span>
+      <input id="editTitle" type="text" maxlength="300" required>
+    </label>
+    <label class="check">
+      <input id="editAllDay" type="checkbox">
+      <span>종일</span>
+    </label>
+    <div class="row">
+      <label class="field">
+        <span id="editDateLabel">날짜</span>
+        <input id="editDate" type="date" required>
+      </label>
+      <label class="field" id="editEndDateWrap">
+        <span>끝나는 날</span>
+        <input id="editEndDate" type="date">
+      </label>
+    </div>
+    <div class="row" id="editTimeRow">
+      <label class="field">
+        <span>시작</span>
+        <input id="editStart" type="time">
+      </label>
+      <label class="field">
+        <span>끝</span>
+        <input id="editEnd" type="time">
+      </label>
+    </div>
+    <label class="field">
+      <span>장소</span>
+      <input id="editLocation" type="text" maxlength="300">
+    </label>
+    <p id="editNote" class="note" hidden></p>
+    <div class="sheet-actions">
+      <button type="button" id="editDelete" class="btn danger">삭제</button>
+      <span class="spacer"></span>
+      <button type="button" id="editCancel" class="btn">취소</button>
+      <button type="submit" id="editSave" class="btn primary">저장</button>
+    </div>
+  </form>
+</div>
+
+<!-- 설정 / 첫 연결 -->
+<div id="overlay" class="overlay" hidden>
+  <div class="overlay-head">
+    <h2 id="overlayTitle"></h2>
+    <button id="overlayClose" class="btn icon" aria-label="닫기"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div id="overlayBody" class="overlay-body"></div>
+</div>
+
+<script src="parse.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
