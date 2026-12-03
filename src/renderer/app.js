@@ -767,8 +767,8 @@
     const b = (t) => el('b', null, t);
     step(linkBtn('Google Cloud Console', 'https://console.cloud.google.com/projectcreate'), '에서 프로젝트를 하나 만듭니다. 이름은 아무거나 괜찮아요.');
     step(linkBtn('Google Calendar API', 'https://console.cloud.google.com/apis/library/calendar-json.googleapis.com'), ' 페이지에서 ', b('사용'), '을 누릅니다.');
-    step(linkBtn('Google 인증 플랫폼', 'https://console.cloud.google.com/auth/overview'), '에서 ', b('시작하기'), '를 눌러 앱 이름과 이메일을 넣고, 대상은 ', b('외부'), '로 만듭니다.');
-    step(linkBtn('대상(Audience)', 'https://console.cloud.google.com/auth/audience'), ' 메뉴에서 ', b('앱 게시'), '를 눌러 "프로덕션"으로 바꿉니다. 테스트 상태로 두면 7일마다 다시 로그인해야 해요.');
+    step(linkBtn('Google 인증 플랫폼', 'https://console.cloud.google.com/auth/overview'), '에서 ', b('시작하기'), '를 눌러 대상을 ', b('외부'), '로 만들고, ', linkBtn('브랜딩', 'https://console.cloud.google.com/auth/branding'), ' 페이지에서 ', b('앱 이름 · 사용자 지원 이메일 · 개발자 연락처 이메일'), ' 세 가지를 채워 저장합니다. 로고와 앱 도메인은 비워 두세요.');
+    step(linkBtn('대상(Audience)', 'https://console.cloud.google.com/auth/audience'), ' 메뉴에서 ', b('앱 게시'), '를 눌러 "프로덕션"으로 바꿉니다. 버튼이 안 눌리면 브랜딩 페이지가 덜 채워진 거예요. 게시하지 않고 쓰려면 같은 화면의 ', b('테스트 사용자'), '에 내 Gmail을 추가하면 되는데, 이 경우 7일마다 다시 로그인해야 해요.');
     step(linkBtn('클라이언트', 'https://console.cloud.google.com/auth/clients'), ' 메뉴에서 ', b('클라이언트 만들기 → 데스크톱 앱'), '을 고르고, 만들어진 ', b('클라이언트 ID'), '와 ', b('보안 비밀번호'), '를 아래에 붙여 넣습니다.');
     step(b('구글 계정 연결'), '을 누르면 브라우저가 열려요. "Google에서 확인하지 않은 앱"이라고 나오면 ', b('고급 → (앱 이름)(으)로 이동'), '을 누르세요. 내가 방금 만든 앱이라 그렇게 나옵니다.');
 

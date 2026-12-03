@@ -20,8 +20,8 @@
 
 1. [Google Cloud Console](https://console.cloud.google.com/projectcreate)에서 프로젝트를 하나 만듭니다.
 2. [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) 페이지에서 **사용**을 누릅니다.
-3. [Google 인증 플랫폼](https://console.cloud.google.com/auth/overview)에서 **시작하기**를 눌러 앱 이름과 이메일을 넣고, 대상은 **외부**로 만듭니다.
-4. [대상(Audience)](https://console.cloud.google.com/auth/audience) 메뉴에서 **앱 게시**를 눌러 "프로덕션"으로 바꿉니다. 테스트 상태로 두면 7일마다 다시 로그인해야 합니다.
+3. [Google 인증 플랫폼](https://console.cloud.google.com/auth/overview)에서 **시작하기**를 눌러 대상을 **외부**로 만들고, [브랜딩](https://console.cloud.google.com/auth/branding) 페이지에서 **앱 이름 · 사용자 지원 이메일 · 개발자 연락처 이메일** 세 가지를 채워 저장합니다. 로고와 앱 도메인은 비워 둡니다(로고를 넣으면 구글 심사가 필요해집니다).
+4. [대상(Audience)](https://console.cloud.google.com/auth/audience) 메뉴에서 **앱 게시**를 눌러 "프로덕션"으로 바꿉니다. 버튼이 안 눌리면 브랜딩 페이지가 덜 채워진 것입니다. 게시하지 않고 쓰려면 같은 화면의 **테스트 사용자**에 내 Gmail을 추가하면 되는데, 이 경우 7일마다 다시 로그인해야 합니다.
 5. [클라이언트](https://console.cloud.google.com/auth/clients) 메뉴에서 **클라이언트 만들기 → 데스크톱 앱**을 고르고, 만들어진 **클라이언트 ID**와 **보안 비밀번호**를 앱에 붙여 넣습니다.
 6. 앱에서 **구글 계정 연결**을 누르면 브라우저가 열립니다. "Google에서 확인하지 않은 앱"이라고 나오면 **고급 → (앱 이름)(으)로 이동**을 누릅니다. 내가 방금 만든 앱이라 그렇게 나옵니다.
 
