@@ -57,13 +57,17 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   border-left: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-/* 오른쪽 위: 숨기기 · 종료. 설정·안내 화면 위에서도 항상 보인다. */
+/* 오른쪽 위: 숨기기 · 종료. 설정·안내 화면 위에서도 항상 보인다.
+   패널이 반투명이라 뒤에 최대화한 창이 있으면 그 창의 ─ ▢ ✕가 같은 자리에 비친다.
+   그래서 단추 뒤만 진하게 칠해 가린다(왼쪽은 서서히 옅어진다). */
 .win-ctrl {
   position: fixed;
   top: 0;
   right: 0;
   display: flex;
   z-index: 40;
+  padding-left: 56px;
+  background: linear-gradient(to right, rgba(13, 16, 22, 0) 0, rgba(13, 16, 22, 0.95) 56px);
 }
 .win-ctrl button {
   width: 44px;
