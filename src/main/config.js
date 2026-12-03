@@ -8,6 +8,7 @@ const DEFAULTS = {
   autoLaunch: false,
   opacity: 0.76, // 패널 바탕의 불투명도 (0.4 ~ 1)
   colorBy: 'type', // 일정 색 기준: 'type'(시간 일정/종일 일정) | 'calendar'(캘린더별)
+  layer: 'top', // 창 순서: 'top'(다른 창 위에 항상) | 'normal'(보통 창처럼) | 'desktop'(다른 창 아래, 바탕화면에 붙임)
   hiddenCalendars: [],
   defaultCalendarId: null,
   demo: false,

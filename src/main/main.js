@@ -88,6 +88,7 @@ function publicState() {
       autoLaunch: !!config.get('autoLaunch'),
       opacity: Number(config.get('opacity')) || 0.76,
       colorBy: config.get('colorBy') === 'calendar' ? 'calendar' : 'type',
+      layer: layer(),
       hiddenCalendars: config.get('hiddenCalendars') || [],
       defaultCalendarId: config.get('defaultCalendarId'),
     },
@@ -164,15 +165,14 @@ function createWindow() {
   win.on('minimize', () => {
     lastMinimize = Date.now();
     // 바탕화면 보기가 막 시작된 참이면 사용자가 숨긴 게 아니다
-    if (!hiddenByUser && desktopRaised && Date.now() - lastRaiseFlip < 1500) liftForDesktop();
+    if (layer() !== 'normal' && !hiddenByUser && desktopRaised && Date.now() - lastRaiseFlip < 1500) liftForDesktop();
     refreshTray();
   });
   win.on('restore', () => {
     hiddenByUser = false;
     lastRestore = Date.now();
     applyBounds();
-    win.setAlwaysOnTop(desktopRaised);
-    pin();
+    applyLayer();
     refreshTray();
     send({ type: 'refresh' });
   });
@@ -182,11 +182,13 @@ function createWindow() {
     // 캘린더가 보이는 상태에서 작업표시줄 단추를 누르면 Windows는 창을 "활성화"만 한다.
     // 그 경우(마우스가 작업표시줄 위)에는 한 번 클릭으로 숨겨지도록 최소화한다.
     if (process.platform !== 'win32' || Date.now() - lastRestore < 600) return;
+    // 보통 창 방식에서는 Windows 기본 동작을 그대로 둔다 (누르면 앞으로 나오고, 한 번 더 누르면 최소화)
+    if (layer() === 'normal') return;
     const p = screen.getCursorScreenPoint();
     const d = screen.getDisplayNearestPoint(p);
     const inside = (r) => p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height;
     if (inside(d.bounds) && !inside(d.workArea)) hidePanel();
-    else pin(); // 활성화돼도 다른 창 위로 올라오지 않게 바로 맨 아래로 (키보드 입력은 그대로 받는다)
+    else pin(); // desktop 방식: 활성화돼도 다른 창 위로 올라오지 않게 바로 맨 아래로 (키보드 입력은 그대로 받는다)
   });
   win.on('closed', () => {
     win = null;
@@ -194,10 +196,32 @@ function createWindow() {
   });
 }
 
+// 창 순서 방식: top(다른 창 위에 항상) / normal(보통 창처럼) / desktop(다른 창 아래, 바탕화면에 붙임)
+const LAYERS = ['top', 'normal', 'desktop'];
+function layer() {
+  const forced = flagValue('layer'); // 자동 점검에서 방식을 바꿔 가며 확인할 때 쓴다
+  const v = forced || (config && config.get('layer'));
+  return LAYERS.includes(v) ? v : 'top';
+}
+
+// desktop 방식일 때만: 창을 다른 창들 아래로 내린다
 function pin() {
   if (!win || win.isDestroyed() || win.isMinimized()) return false;
+  if (layer() !== 'desktop') return false;
   if (desktopRaised) return false; // 바탕화면 보기 중에는 위에 떠 있어야 보인다
   return win32.sendToBottom(win);
+}
+
+// 지금 고른 창 순서 방식을 창에 적용한다
+function applyLayer() {
+  if (!win || win.isDestroyed()) return;
+  const mode = layer();
+  if (mode === 'top') {
+    win.setAlwaysOnTop(true);
+  } else {
+    win.setAlwaysOnTop(mode === 'desktop' && desktopRaised);
+    if (mode === 'desktop') pin();
+  }
 }
 
 // "바탕화면 보기"(Win+D)를 눌러도 캘린더가 남아 있게 한다.
@@ -218,17 +242,18 @@ function watchShowDesktop() {
     desktopRaised = raised;
     lastRaiseFlip = Date.now();
     desktopLog.push({ t: Date.now() - startedAt, raised, minimized: win.isMinimized() });
+    const mode = layer();
     if (raised) {
       // 바탕화면 보기는 최소화할 수 있는 창을 먼저 최소화한다. 방금 그렇게 최소화됐다면 다시 꺼낸다.
+      // (보통 창 방식에서는 다른 창들처럼 그대로 숨는다)
       if (win.isMinimized()) {
-        if (!hiddenByUser && Date.now() - lastMinimize < 1500) liftForDesktop();
-      } else {
+        if (mode !== 'normal' && !hiddenByUser && Date.now() - lastMinimize < 1500) liftForDesktop();
+      } else if (mode === 'desktop') {
         win.setAlwaysOnTop(true);
       }
     } else {
-      win.setAlwaysOnTop(false);
       win32.sendToBottom(probe);
-      pin();
+      applyLayer();
     }
   }, 300);
 }
@@ -252,7 +277,7 @@ function showPanel() {
   lastRestore = Date.now();
   if (win.isMinimized()) win.restore();
   else if (!win.isVisible()) win.showInactive();
-  pin();
+  applyLayer();
   refreshTray();
 }
 
@@ -284,8 +309,16 @@ function trayMenu() {
   const z = config.get('size');
   const set = (patch) => () => applySettings(patch);
   return Menu.buildFromTemplate([
-    { label: '바탕화면에 표시', type: 'checkbox', checked: isShown(), click: () => toggle() },
+    { label: '캘린더 표시', type: 'checkbox', checked: isShown(), click: () => toggle() },
     { type: 'separator' },
+    {
+      label: '표시 방식',
+      submenu: [
+        { label: '다른 창 위에 항상', type: 'radio', checked: layer() === 'top', click: set({ layer: 'top' }) },
+        { label: '보통 창처럼', type: 'radio', checked: layer() === 'normal', click: set({ layer: 'normal' }) },
+        { label: '다른 창 아래 (바탕화면에 붙이기)', type: 'radio', checked: layer() === 'desktop', click: set({ layer: 'desktop' }) },
+      ],
+    },
     {
       label: '위치',
       submenu: [
@@ -398,6 +431,7 @@ function applySettings(patch) {
   if (typeof patch.autoLaunch === 'boolean') allowed.autoLaunch = patch.autoLaunch;
   if (typeof patch.opacity === 'number' && isFinite(patch.opacity)) allowed.opacity = Math.max(0.4, Math.min(1, patch.opacity));
   if (patch.colorBy === 'type' || patch.colorBy === 'calendar') allowed.colorBy = patch.colorBy;
+  if (LAYERS.includes(patch.layer)) allowed.layer = patch.layer;
   if (Array.isArray(patch.hiddenCalendars)) allowed.hiddenCalendars = patch.hiddenCalendars.map(String);
   if ('defaultCalendarId' in patch) allowed.defaultCalendarId = patch.defaultCalendarId ? String(patch.defaultCalendarId) : null;
   config.set(allowed);
@@ -408,6 +442,7 @@ function applySettings(patch) {
       /* 무시 */
     }
   }
+  if ('layer' in allowed) applyLayer();
   if ('side' in allowed || 'size' in allowed) {
     applyBounds();
     pin();
@@ -483,7 +518,7 @@ function onRendererReady() {
   rendererReady = true;
   if (win && !win.isDestroyed()) {
     win.showInactive();
-    pin();
+    applyLayer();
     watchShowDesktop();
   }
   refreshTray();
@@ -534,6 +569,8 @@ async function runSmoke() {
     pinResult: pin(),
     zOrder: win32.zOrder(win),
     probe: !!probe,
+    layer: layer(),
+    alwaysOnTop: win.isAlwaysOnTop(),
     version: app.getVersion(),
     updater: updater.getState(),
   };

@@ -1042,6 +1042,12 @@
     };
     const sideSeg = seg([['left', '왼쪽'], ['right', '오른쪽']], app.settings.side, (v) => reopen({ side: v }));
     const sizeSeg = seg([['quarter', '1/4'], ['third', '1/3'], ['half', '1/2']], app.settings.size, (v) => reopen({ size: v }));
+    const layerSeg = seg([['top', '다른 창 위'], ['normal', '보통 창'], ['desktop', '다른 창 아래']], app.settings.layer, (v) => reopen({ layer: v }));
+    const layerHelp = el('p', null, {
+      top: '항상 다른 프로그램 위에 떠 있어요. 가리고 싶을 때는 작업표시줄 아이콘을 눌러 숨기세요.',
+      normal: '다른 프로그램처럼 움직여요. 작업표시줄 아이콘을 누르면 앞으로 나와요.',
+      desktop: '바탕화면에 붙어서 다른 프로그램 아래에 깔려요. 바탕화면을 볼 때만 보여요.',
+    }[app.settings.layer] || '');
     const auto = el('label', 'check');
     const autoCb = el('input');
     autoCb.type = 'checkbox';
@@ -1106,7 +1112,7 @@
     body.replaceChildren(
       group('구글 계정', account),
       group('보여 줄 캘린더', calList, targetField),
-      group('화면', line('위치', sideSeg), line('크기', sizeSeg), line('일정 색', colorSeg), line('바탕 진하기', alpha), auto),
+      group('화면', line('표시 방식', layerSeg), layerHelp, line('위치', sideSeg), line('크기', sizeSeg), line('일정 색', colorSeg), line('바탕 진하기', alpha), auto),
       group('업데이트', upMsg, upActs),
       group(null, about)
     );
