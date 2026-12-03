@@ -64,7 +64,7 @@ jobs:
           $flat = (New-Item -ItemType Directory -Force "check-out").FullName
           $shell = New-Object -ComObject Shell.Application
           # 창 순서 방식별로 한 번씩: top(다른 창 위에 항상, 기본) / desktop(다른 창 아래)
-          foreach ($mode in @("top", "desktop")) {
+          foreach ($mode in @("desktop", "top")) {
             $out = Join-Path $env:RUNNER_TEMP "check-$mode"
             $list = @("--smoke=$out", "--layer=$mode", "--smoke-text=오후_5시_병원", "--smoke-hold=34000")
             $p = Start-Process -FilePath $exe -ArgumentList $list -PassThru

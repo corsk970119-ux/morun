@@ -465,9 +465,9 @@ function handle(channel, fn) {
 
 function registerIpc() {
   handle('app:getState', () => publicState());
-  handle('cal:load', ({ timeMin, timeMax }) =>
+  handle('cal:load', ({ timeMin, timeMax, fresh }) =>
     provider()
-      .load(timeMin, timeMax, config.get('hiddenCalendars') || [])
+      .load(timeMin, timeMax, config.get('hiddenCalendars') || [], { fresh: !!fresh })
       .then((r) => Object.assign(r, { updatedAt: Date.now() }))
   );
   handle('cal:create', (ev) => provider().create(ev));

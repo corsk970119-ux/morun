@@ -425,19 +425,14 @@
     if (date.getMonth() !== state.viewM || date.getFullYear() !== state.viewY) {
       state.viewY = date.getFullYear();
       state.viewM = date.getMonth();
-      renderAll();
-      load();
-    } else {
-      renderAll();
-      if (!rangeCovers()) load();
     }
+    afterNavigate();
   }
   function shiftMonth(delta) {
     const d = new Date(state.viewY, state.viewM + delta, 1);
     state.viewY = d.getFullYear();
     state.viewM = d.getMonth();
-    renderAll();
-    load();
+    afterNavigate();
   }
   function goToday() {
     state.today = sod(new Date());
@@ -445,31 +440,51 @@
     state.viewM = state.today.getMonth();
     state.selected = state.today;
     state.addDate = null;
-    renderAll();
-    load();
+    afterNavigate();
   }
 
   // ── 일정 불러오기 ────────────────────────────────────
-  function wantedRange() {
+  // 지금 화면에 꼭 필요한 범위 (보고 있는 달 + 오늘·선택한 날부터 3일)
+  function neededRange() {
     const g = gridRange();
     const lo = new Date(Math.min(g.start, state.selected, state.today));
     const hi = new Date(Math.max(g.end, addDays(state.selected, 3), addDays(state.today, 3)));
     return { lo, hi };
   }
+  // 한 번에 받아 두는 범위: 보고 있는 달의 앞 3달 ~ 뒤 3달.
+  // 이전 달로 가든 다음 달로 가든 구글에 다시 묻지 않고, 받아 둔 것을 바로 보여 주기 위해서다.
+  function fetchRange() {
+    const n = neededRange();
+    const lo = new Date(Math.min(n.lo, addDays(new Date(state.viewY, state.viewM - 3, 1), -7)));
+    const hi = new Date(Math.max(n.hi, addDays(new Date(state.viewY, state.viewM + 4, 1), 7)));
+    return { lo, hi };
+  }
   function rangeCovers() {
     if (!state.loadedRange) return false;
-    const w = wantedRange();
+    const w = neededRange();
     return state.loadedRange.lo <= w.lo && state.loadedRange.hi >= w.hi;
   }
+  // 받아 둔 범위의 끝에 가까워졌는지: 바로 앞·뒤 달이 범위 밖이면 미리 더 받아 둔다
+  function nearEdge() {
+    if (!state.loadedRange) return true;
+    const prev = new Date(state.viewY, state.viewM - 1, 1);
+    const next = new Date(state.viewY, state.viewM + 2, 1);
+    return state.loadedRange.lo > prev || state.loadedRange.hi < next;
+  }
+  // 달·날짜를 옮긴 뒤: 받아 둔 게 있으면 바로 그리고, 없을 때만 기다린다
+  function afterNavigate() {
+    renderAll();
+    if (!rangeCovers() || nearEdge()) load();
+  }
 
-  async function load() {
+  async function load(opts) {
     if (!state.app || (!state.app.connected && !state.app.demo)) return;
     const seq = ++state.loadSeq;
-    const range = wantedRange();
+    const range = fetchRange();
     state.loading = true;
     renderFooter();
     try {
-      const data = await api.load({ timeMin: range.lo.toISOString(), timeMax: range.hi.toISOString() });
+      const data = await api.load({ timeMin: range.lo.toISOString(), timeMax: range.hi.toISOString(), fresh: !!(opts && opts.fresh) });
       if (seq !== state.loadSeq) return;
       const pending = state.events.filter((e) => e.pending);
       state.calendars = data.calendars;
@@ -1172,7 +1187,7 @@
     $('prevMonth').addEventListener('click', () => shiftMonth(-1));
     $('nextMonth').addEventListener('click', () => shiftMonth(1));
     $('goToday').addEventListener('click', goToday);
-    $('refreshBtn').addEventListener('click', () => load());
+    $('refreshBtn').addEventListener('click', () => load({ fresh: true }));
     $('settingsBtn').addEventListener('click', openSettings);
     $('updateBtn').addEventListener('click', () => {
       if ((state.app.update || {}).status === 'ready') api.installUpdate();

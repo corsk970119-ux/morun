@@ -165,3 +165,25 @@ test('로그인: 브라우저 주소 → 로컬 주소로 돌아온 코드 → �
   assert.ok(tokenReq.get('code_verifier').length >= 43);
   assert.equal(g.connected, true);
 });
+
+test('캘린더 목록은 잠깐 기억해 두고, 일정은 필요한 항목만 받는다', async () => {
+  const log = [];
+  const { g } = makeClient(
+    [
+      tokenRoute,
+      [(e) => e.path.endsWith('/users/me/calendarList'), () => ({ status: 200, body: { items: [{ id: 'me@example.com', summary: '나', primary: true, accessRole: 'owner' }] } })],
+      [(e) => e.path.includes('/events'), () => ({ status: 200, body: { items: [] } })],
+    ],
+    log
+  );
+  await g.load('2026-10-01T00:00:00Z', '2027-04-01T00:00:00Z', []);
+  await g.load('2026-11-01T00:00:00Z', '2027-05-01T00:00:00Z', []);
+  const listCalls = () => log.filter((e) => e.path.endsWith('/calendarList')).length;
+  assert.equal(listCalls(), 1, '두 번째에는 캘린더 목록을 다시 묻지 않는다');
+  assert.equal(log.filter((e) => e.path.includes('/events')).length, 2);
+  assert.match(log.find((e) => e.path.includes('/events')).query.fields, /^items\(id,status,summary/);
+  await g.load('2026-11-01T00:00:00Z', '2027-05-01T00:00:00Z', [], { fresh: true });
+  assert.equal(listCalls(), 2, '새로고침을 누르면 목록도 새로 받는다');
+  g.disconnect();
+  assert.equal(g.calCache, null);
+});

@@ -66,6 +66,7 @@ class DemoCalendar {
   }
 
   async load(timeMin, timeMax, hiddenIds) {
+    DemoCalendar.loads += 1;
     const hidden = new Set(hiddenIds || []);
     const lo = new Date(timeMin).getTime();
     const hi = new Date(timeMax).getTime();
@@ -99,5 +100,7 @@ class DemoCalendar {
     return true;
   }
 }
+
+DemoCalendar.loads = 0; // 점검용: 몇 번 불러왔는지
 
 module.exports = { DemoCalendar };

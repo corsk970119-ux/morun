@@ -10,6 +10,9 @@ const SCOPES = [
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
 ];
 
+// 일정에서 화면에 쓰는 항목만 받는다 (응답이 작아져서 빨라진다)
+const EVENT_FIELDS = 'items(id,status,summary,location,start,end,recurringEventId,eventType,htmlLink),nextPageToken';
+
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 class GoogleError extends Error {
@@ -51,6 +54,7 @@ class GoogleCalendar {
     this.saveAuth = opts.saveAuth;
     this.access = null; // {token, exp}
     this.pending = null; // 진행 중인 로그인 {server, reject}
+    this.calCache = null; // 캘린더 목록은 잘 안 바뀌므로 잠깐 기억해 둔다 {at, list}
     this.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Seoul';
   }
 
@@ -135,6 +139,7 @@ class GoogleCalendar {
     });
     if (!tok.refresh_token) throw new GoogleError('구글이 로그인 유지 토큰을 주지 않았어요. 다시 시도해 주세요.', 'auth');
     this.access = { token: tok.access_token, exp: Date.now() + (tok.expires_in - 60) * 1000 };
+    this.calCache = null;
     this.saveAuth({ clientId, clientSecret, refreshToken: tok.refresh_token });
 
     // 기본 캘린더 id가 곧 계정 메일 주소
@@ -156,6 +161,7 @@ class GoogleCalendar {
 
   disconnect() {
     this.access = null;
+    this.calCache = null;
     this.saveAuth({ refreshToken: '', email: '' });
   }
 
@@ -263,8 +269,17 @@ class GoogleCalendar {
     };
   }
 
-  async load(timeMin, timeMax, hiddenIds) {
-    const calendars = await this.listCalendars();
+  // 캘린더 목록. 10분 안에 받은 것이 있으면 다시 묻지 않는다 (fresh=true면 새로 받는다).
+  async calendars(fresh) {
+    const c = this.calCache;
+    if (!fresh && c && Date.now() - c.at < 10 * 60 * 1000) return c.list.map((x) => Object.assign({}, x));
+    const list = await this.listCalendars();
+    this.calCache = { at: Date.now(), list };
+    return list.map((x) => Object.assign({}, x));
+  }
+
+  async load(timeMin, timeMax, hiddenIds, opts) {
+    const calendars = await this.calendars(opts && opts.fresh);
     const hidden = new Set(hiddenIds || []);
     const wanted = calendars.filter((c) => !hidden.has(c.id) && c.selected);
     const lists = await Promise.all(
@@ -272,7 +287,7 @@ class GoogleCalendar {
         const items = [];
         let pageToken;
         do {
-          const q = { singleEvents: 'true', orderBy: 'startTime', timeMin, timeMax, maxResults: '2500' };
+          const q = { singleEvents: 'true', orderBy: 'startTime', timeMin, timeMax, maxResults: '2500', fields: EVENT_FIELDS };
           if (pageToken) q.pageToken = pageToken;
           let data;
           try {
