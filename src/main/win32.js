@@ -69,6 +69,25 @@ function desktopHost(a) {
   return progman;
 }
 
+// 창을 바탕화면 창 "바로 위"에 놓는다. 다른 창들보다는 아래, 바탕화면보다는 위.
+// 바탕화면 창은 평소에는 맨 아래에 있지만 "바탕화면 보기" 때는 위로 올라오거나 중간에 놓이기도 해서,
+// 맨 아래(HWND_BOTTOM)로 보내면 바탕화면 뒤에 가려질 수 있다.
+function placeAboveDesktop(win) {
+  const a = load();
+  if (!a || !win || win.isDestroyed()) return false;
+  try {
+    const host = desktopHost(a);
+    if (!host) return sendToBottom(win);
+    const me = handleOf(win);
+    const above = a.GetWindow(host, GW_HWNDPREV); // 바탕화면 창 바로 위에 있는 창
+    if (above && BigInt(above) === me) return true; // 이미 그 자리다
+    return !!a.SetWindowPos(me, above || 0, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+  } catch (e) {
+    loadError = String((e && e.message) || e);
+    return false;
+  }
+}
+
 // "바탕화면 보기"(Win+D) 상태인지 알아낸다.
 // 그 상태에서는 바탕화면 창이 다른 창들 위로 올라오므로, 맨 아래에 고정해 둔 탐지용 창(probe)보다
 // 바탕화면 창이 위에 있으면 바탕화면 보기 상태다. (Rainmeter가 쓰는 방법과 같다)
@@ -170,4 +189,4 @@ function status() {
   return { loaded: !!api, error: loadError };
 }
 
-module.exports = { sendToBottom, isDesktopRaised, isDesktopForeground, zOrder, zSnapshot, status };
+module.exports = { sendToBottom, placeAboveDesktop, isDesktopRaised, isDesktopForeground, zOrder, zSnapshot, status };

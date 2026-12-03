@@ -221,24 +221,20 @@ function cursorOnTaskbar(exceptCorner) {
   return true;
 }
 
-// desktop 방식일 때만: 창을 다른 창들 아래로 내린다
+// desktop 방식일 때만: 창을 바탕화면 바로 위(다른 창들 아래)에 놓는다.
+// "바탕화면 보기"로 바탕화면이 위로 올라와 있을 때도 그 바로 위라서 계속 보인다.
 function pin() {
   if (!win || win.isDestroyed() || win.isMinimized()) return false;
   if (layer() !== 'desktop') return false;
-  if (desktopRaised) return false; // 바탕화면 보기 중에는 위에 떠 있어야 보인다
-  return win32.sendToBottom(win);
+  return win32.placeAboveDesktop(win);
 }
 
 // 지금 고른 창 순서 방식을 창에 적용한다
 function applyLayer() {
   if (!win || win.isDestroyed()) return;
   const mode = layer();
-  if (mode === 'top') {
-    win.setAlwaysOnTop(true);
-  } else {
-    win.setAlwaysOnTop(mode === 'desktop' && desktopRaised);
-    if (mode === 'desktop') pin();
-  }
+  win.setAlwaysOnTop(mode === 'top');
+  if (mode === 'desktop') pin();
 }
 
 // "바탕화면 보기"(Win+D)를 눌러도 캘린더가 남아 있게 한다.
@@ -265,8 +261,8 @@ function watchShowDesktop() {
       // (보통 창 방식에서는 다른 창들처럼 그대로 숨는다)
       if (win.isMinimized()) {
         if (mode !== 'normal' && !hiddenByUser && Date.now() - lastMinimize < 1500) liftForDesktop();
-      } else if (mode === 'desktop') {
-        win.setAlwaysOnTop(true);
+      } else {
+        applyLayer(); // desktop 방식이면 올라온 바탕화면 바로 위로 다시 놓는다
       }
     } else {
       win32.sendToBottom(probe);
@@ -280,11 +276,8 @@ function liftForDesktop() {
   if (!win || win.isDestroyed()) return;
   win.showInactive();
   if (win.isMinimized()) win.restore();
-  // 바탕화면이 다른 창 위로 올라와 있으면 그 위에 떠야 보인다. 아니면 평소 방식대로 둔다.
-  const raisedNow = desktopRaised || win32.isDesktopRaised(probe);
-  if (layer() === 'top' || raisedNow) win.setAlwaysOnTop(true);
-  else pin();
-  desktopLog.push({ t: Date.now() - startedAt, lifted: true, raised: raisedNow, minimized: win.isMinimized() });
+  applyLayer(); // top: 맨 위 / desktop: 바탕화면 바로 위
+  desktopLog.push({ t: Date.now() - startedAt, lifted: true, raised: desktopRaised, minimized: win.isMinimized() });
 }
 
 function isShown() {
