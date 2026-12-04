@@ -520,7 +520,7 @@ function registerIpc() {
     }
   });
   ipcMain.on('app:openExternal', (_e, url) => {
-    if (typeof url === 'string' && /^https:\/\//.test(url)) shell.openExternal(url);
+    if (typeof url === 'string' && /^https?:\/\/[^\s/]/i.test(url)) shell.openExternal(url);
   });
   ipcMain.on('app:hide', () => hidePanel());
   ipcMain.on('app:quit', () => {
@@ -615,6 +615,20 @@ async function runSmoke() {
   };
   const shot = await win.webContents.capturePage();
   fs.writeFileSync(path.join(smokeDir, 'window.png'), shot.toPNG());
+
+  // 일정을 눌렀을 때 설명이 보이는지 — 설명이 적힌 오늘 일정을 열어서 찍어 둔다
+  send({ type: 'smoke', open: 'described' });
+  await sleep(700);
+  smokeResult.descriptionShown = await win.webContents
+    .executeJavaScript("document.getElementById('modal').hidden || document.getElementById('editDescWrap').hidden ? '' : document.getElementById('editDesc').innerText")
+    .catch((e) => 'error: ' + e.message);
+  fs.writeFileSync(path.join(smokeDir, 'window-description.png'), (await win.webContents.capturePage()).toPNG());
+  send({ type: 'smoke', click: 'editCancel' });
+  await sleep(300);
+  if (text) {
+    send({ type: 'smoke', text }); // 한 줄 입력을 아까 상태로 되돌린다
+    await sleep(500);
+  }
 
   // 숨김(최소화) ↔ 표시가 되는지 — 화면 오른쪽 위의 숨기기 단추를 눌러서 확인한다
   send({ type: 'smoke', click: 'hideBtn' });

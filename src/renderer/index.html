@@ -98,6 +98,10 @@
       <span>장소</span>
       <input id="editLocation" type="text" maxlength="300">
     </label>
+    <div class="field" id="editDescWrap" hidden>
+      <span id="editDescLabel">설명</span>
+      <div id="editDesc" class="desc" tabindex="0" role="group" aria-labelledby="editDescLabel"></div>
+    </div>
     <p id="editNote" class="note" hidden></p>
     <div class="sheet-actions">
       <button type="button" id="editDelete" class="btn danger">삭제</button>
@@ -134,6 +138,7 @@
 </div>
 
 <script src="parse.js"></script>
+<script src="describe.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

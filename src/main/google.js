@@ -11,7 +11,7 @@ const SCOPES = [
 ];
 
 // 일정에서 화면에 쓰는 항목만 받는다 (응답이 작아져서 빨라진다)
-const EVENT_FIELDS = 'items(id,status,summary,location,start,end,recurringEventId,eventType,htmlLink),nextPageToken';
+const EVENT_FIELDS = 'items(id,status,summary,description,location,start,end,recurringEventId,eventType,htmlLink),nextPageToken';
 
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -260,6 +260,7 @@ class GoogleCalendar {
       calendarId: cal.id,
       title: ev.summary || '(제목 없음)',
       location: ev.location || '',
+      description: ev.description || '', // 구글이 준 그대로(HTML일 수 있다). 화면에서 정리해 보여 준다
       allDay,
       start: allDay ? ev.start.date : ev.start.dateTime,
       end: allDay ? ev.end.date : ev.end.dateTime,
@@ -312,6 +313,7 @@ class GoogleCalendar {
     const body = {};
     if (ev.title != null) body.summary = ev.title;
     if (ev.location != null) body.location = ev.location;
+    if (ev.description != null) body.description = ev.description;
     if (ev.start != null && ev.end != null) {
       if (ev.allDay) {
         body.start = { date: ev.start, dateTime: null, timeZone: null };

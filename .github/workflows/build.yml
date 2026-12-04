@@ -95,7 +95,7 @@ jobs:
             Shot "$out\5-after-window-closed.png"
             $p.WaitForExit(60000) | Out-Null
             if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
-            foreach ($f in @("smoke.json", "window.png", "1-desktop.png", "2-showdesktop-on.png", "3-showdesktop-off.png", "2b-showdesktop-on-again.png", "3b-showdesktop-off-again.png", "4-with-window.png", "5-after-window-closed.png")) {
+            foreach ($f in @("smoke.json", "window.png", "window-description.png", "1-desktop.png", "2-showdesktop-on.png", "3-showdesktop-off.png", "2b-showdesktop-on-again.png", "3b-showdesktop-off-again.png", "4-with-window.png", "5-after-window-closed.png")) {
               if (Test-Path "$out\$f") { Copy-Item "$out\$f" (Join-Path $flat "$mode-$f") }
             }
             Write-Host "===== $mode ====="
