@@ -664,7 +664,8 @@
         onAction: async () => {
           try {
             const again = await api.create({
-              calendarId: e.calendarId, title: e.title, location: e.location || '', allDay: e.allDay, start: e.start, end: e.end,
+              calendarId: e.calendarId, title: e.title, location: e.location || '', description: e.description || '',
+              allDay: e.allDay, start: e.start, end: e.end,
             });
             state.events.push(again);
             renderAll();
@@ -694,6 +695,27 @@
     if (allDay && !$('editEndDate').value) $('editEndDate').value = $('editDate').value;
   }
 
+  // 설명은 읽기만 한다. 글 속의 웹 주소는 누르면 브라우저로 열린다.
+  function renderDescription(raw) {
+    const text = window.Describe.clean(raw);
+    const frag = document.createDocumentFragment();
+    for (const part of window.Describe.links(text)) {
+      if (!part.url) {
+        frag.appendChild(document.createTextNode(part.text));
+        continue;
+      }
+      const a = el('a', null, part.text);
+      a.href = part.url;
+      a.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        api.openExternal(part.url);
+      });
+      frag.appendChild(a);
+    }
+    $('editDesc').replaceChildren(frag);
+    $('editDescWrap').hidden = !text;
+  }
+
   function openEdit(e) {
     if (e.pending) return;
     state.editing = e;
@@ -712,6 +734,7 @@
     $('editStart').value = e.allDay ? '' : hm(s);
     $('editEnd').value = e.allDay ? '' : hm(en);
     $('editLocation').value = e.location || '';
+    renderDescription(e.description);
     const notes = [];
     if (e.readOnly) notes.push('읽기 전용 캘린더의 일정이라 여기서는 바꿀 수 없어요.');
     else if (e.recurring) notes.push('반복 일정이에요. 이 날짜의 일정만 바뀌어요.');
@@ -725,6 +748,8 @@
     $('editCancel').textContent = e.readOnly ? '닫기' : '취소';
     syncEditRows();
     $('modal').hidden = false;
+    $('editForm').scrollTop = 0;
+    $('editDesc').scrollTop = 0;
     if (!e.readOnly) {
       $('editTitle').focus();
       $('editTitle').select();
@@ -1262,6 +1287,10 @@
       } else if (msg.type === 'smoke') {
         if (msg.click) {
           $(msg.click).click();
+        } else if (msg.open === 'described') {
+          // 점검용: 설명이 적힌 오늘 일정을 눌렀을 때처럼 연다
+          const e = eventsOn(state.today).find((x) => window.Describe.clean(x.description));
+          if (e) openEdit(e);
         } else {
           input.focus();
           input.value = msg.text;

@@ -24,25 +24,26 @@ class DemoCalendar {
 
   seed(now) {
     const t = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const timed = (offset, h, m, durMin, title, cal, location) => {
+    const timed = (offset, h, m, durMin, title, cal, location, description) => {
       const s = new Date(t.getFullYear(), t.getMonth(), t.getDate() + offset, h, m);
       const e = new Date(s.getTime() + durMin * 60000);
       this.events.push({
-        id: 'demo' + this.seq++, calendarId: cal, title, location: location || '', allDay: false,
+        id: 'demo' + this.seq++, calendarId: cal, title, location: location || '', description: description || '', allDay: false,
         start: s.toISOString(), end: e.toISOString(), recurring: false, readOnly: false, link: '',
       });
     };
     const allDay = (offset, days, title, cal, readOnly) => {
       this.events.push({
-        id: 'demo' + this.seq++, calendarId: cal, title, location: '', allDay: true,
+        id: 'demo' + this.seq++, calendarId: cal, title, location: '', description: '', allDay: true,
         start: ymd(addDays(t, offset)), end: ymd(addDays(t, offset + days)), recurring: false, readOnly: !!readOnly, link: '',
       });
     };
     allDay(-2, 1, '월간 보고', 'demo-work');
-    timed(0, 10, 0, 60, '팀 회의', 'demo-work', '3층 회의실');
+    timed(0, 10, 0, 60, '팀 회의', 'demo-work', '3층 회의실',
+      '<b>안건</b><ul><li>12월 일정 확인</li><li>연말 휴가 조율</li></ul>회의 자료: <a href="https://example.com/notes">공유 문서</a>');
     timed(0, 14, 0, 60, '디자인 리뷰', 'demo-work', '화상 회의');
     timed(0, 19, 0, 60, '헬스장', 'demo-me');
-    timed(1, 14, 30, 60, '치과 예약', 'demo-me');
+    timed(1, 14, 30, 60, '치과 예약', 'demo-me', '', '스케일링 + 정기 검진\n보험증 챙기기');
     timed(2, 12, 0, 120, '결혼식', 'demo-family', '강남');
     timed(5, 19, 0, 60, '헬스장', 'demo-me');
     allDay(6, 3, '부산 출장', 'demo-work');
@@ -58,7 +59,7 @@ class DemoCalendar {
       for (const [mo, d, title] of HOLIDAYS) {
         const day = new Date(year, mo - 1, d);
         this.events.push({
-          id: 'demo' + this.seq++, calendarId: 'demo#holiday@group', title, location: '', allDay: true,
+          id: 'demo' + this.seq++, calendarId: 'demo#holiday@group', title, location: '', description: '', allDay: true,
           start: ymd(day), end: ymd(addDays(day, 1)), recurring: false, readOnly: true, link: '',
         });
       }
@@ -82,6 +83,7 @@ class DemoCalendar {
   async create(ev) {
     const e = {
       id: 'demo' + this.seq++, calendarId: ev.calendarId, title: ev.title || '(제목 없음)', location: ev.location || '',
+      description: ev.description || '',
       allDay: !!ev.allDay, start: ev.start, end: ev.end, recurring: false, readOnly: false, link: '',
     };
     this.events.push(e);
@@ -91,7 +93,7 @@ class DemoCalendar {
   async update(calendarId, id, patch) {
     const e = this.events.find((x) => x.id === id);
     if (!e) throw new Error('이미 지워졌거나 찾을 수 없는 일정이에요.');
-    for (const k of ['title', 'location', 'allDay', 'start', 'end']) if (patch[k] != null) e[k] = patch[k];
+    for (const k of ['title', 'location', 'description', 'allDay', 'start', 'end']) if (patch[k] != null) e[k] = patch[k];
     return Object.assign({}, e);
   }
 

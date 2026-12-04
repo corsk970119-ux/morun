@@ -48,7 +48,7 @@ test('일정 불러오기: 토큰 갱신, 숨긴 캘린더 제외, 취소된 일
       [(e) => e.path.includes('/calendars/me%40example.com/events'), () => ({
         status: 200,
         body: { items: [
-          { id: 'a', summary: '회의', start: { dateTime: '2026-12-03T10:00:00+09:00' }, end: { dateTime: '2026-12-03T11:00:00+09:00' } },
+          { id: 'a', summary: '회의', description: '<b>안건</b><br>일정 확인', start: { dateTime: '2026-12-03T10:00:00+09:00' }, end: { dateTime: '2026-12-03T11:00:00+09:00' } },
           { id: 'b', status: 'cancelled', start: { date: '2026-12-04' }, end: { date: '2026-12-05' } },
           { id: 'c', summary: '출장', start: { date: '2026-12-09' }, end: { date: '2026-12-12' }, recurringEventId: 'r1' },
         ] },
@@ -65,6 +65,8 @@ test('일정 불러오기: 토큰 갱신, 숨긴 캘린더 제외, 취소된 일
   const trip = events.find((e) => e.id === 'c');
   assert.deepEqual([trip.allDay, trip.start, trip.end, trip.recurring, trip.readOnly], [true, '2026-12-09', '2026-12-12', true, false]);
   assert.equal(events.find((e) => e.id === 'h').readOnly, true);
+  assert.equal(events.find((e) => e.id === 'a').description, '<b>안건</b><br>일정 확인', '설명은 구글이 준 그대로 넘긴다');
+  assert.equal(trip.description, '', '설명이 없으면 빈 글');
   assert.equal(log.filter((e) => e.path === '/token').length, 1, '토큰은 한 번만 갱신');
   assert.ok(!log.some((e) => e.path.includes('hidden')), '숨긴 캘린더는 요청하지 않음');
   const evReq = log.find((e) => e.path.includes('me%40example.com/events'));
@@ -91,12 +93,20 @@ test('일정 만들기·고치기·지우기 요청 모양', async () => {
   assert.ok(!('date' in post.start), '새 일정에는 null 필드를 보내지 않음');
   assert.equal(created.id, 'new1');
   assert.equal(created.allDay, false);
+  assert.ok(!('description' in post), '설명을 안 줬으면 보내지 않음');
 
   // 시간 일정 → 종일로 바꾸면 dateTime을 null로 지워야 한다
   const updated = await g.update('me@example.com', 'new1', { allDay: true, start: '2026-12-05', end: '2026-12-06' });
   const patch = JSON.parse(log.find((e) => e.method === 'PATCH').body);
   assert.deepEqual(patch.start, { date: '2026-12-05', dateTime: null, timeZone: null });
   assert.equal(updated.allDay, true);
+  assert.ok(!('description' in patch), '고칠 때 설명은 건드리지 않음');
+
+  // 지운 일정을 되돌릴 때는 설명도 함께 다시 넣는다
+  const restored = await g.create({ calendarId: 'me@example.com', title: '병원', description: '<b>보험증</b> 챙기기', allDay: true, start: '2026-12-05', end: '2026-12-06' });
+  const posts = log.filter((e) => e.method === 'POST' && e.path.endsWith('/events'));
+  assert.equal(JSON.parse(posts[posts.length - 1].body).description, '<b>보험증</b> 챙기기');
+  assert.equal(restored.description, '<b>보험증</b> 챙기기');
 
   assert.equal(await g.remove('me@example.com', 'new1'), true);
   assert.ok(log.find((e) => e.method === 'DELETE').path.endsWith('/events/new1'));
@@ -182,6 +192,7 @@ test('캘린더 목록은 잠깐 기억해 두고, 일정은 필요한 항목만
   assert.equal(listCalls(), 1, '두 번째에는 캘린더 목록을 다시 묻지 않는다');
   assert.equal(log.filter((e) => e.path.includes('/events')).length, 2);
   assert.match(log.find((e) => e.path.includes('/events')).query.fields, /^items\(id,status,summary/);
+  assert.match(log.find((e) => e.path.includes('/events')).query.fields, /[(,]description[,)]/, '설명도 받는다');
   await g.load('2026-11-01T00:00:00Z', '2027-05-01T00:00:00Z', [], { fresh: true });
   assert.equal(listCalls(), 2, '새로고침을 누르면 목록도 새로 받는다');
   g.disconnect();
