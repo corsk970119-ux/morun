@@ -5,6 +5,7 @@
 바탕화면에 작은 창으로 띄워 줍니다. 로그인/OAuth 설정이 필요 없습니다.
 
   - 창 아무 곳이나 드래그해서 옮길 수 있습니다 (위치는 저장됨)
+  - 설명이 있는 일정(▷ 표시)은 클릭하면 설명이 펼쳐집니다
   - 마우스 오른쪽 버튼: 새로고침 / 항상 위 / 설정 열기 / 종료
   - 설정은 같은 폴더의 config.json 에서 바꿉니다
 """
@@ -13,8 +14,10 @@ from __future__ import annotations
 
 import calendar as pycal
 import datetime as dt
+import html
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -102,6 +105,7 @@ class Event:
     color: str
     calendar: str
     location: str = ""
+    description: str = ""
 
 
 def load_json(path: Path, default):
@@ -139,6 +143,31 @@ def to_local(value) -> tuple[dt.datetime, bool]:
             value = value.astimezone().replace(tzinfo=None)
         return value, False
     return dt.datetime.combine(value, dt.time()), True
+
+
+MAX_DESCRIPTION = 1500
+
+
+def clean_description(text: str) -> str:
+    """일정 설명을 화면에 보여 줄 일반 글자로 정리 (구글 캘린더는 HTML 로 내보내기도 함)."""
+    if not text:
+        return ""
+    # 구글 미트 등이 자동으로 붙이는 안내 구간은 뺌
+    text = re.sub(r"-::~[:~]{10,}::-.*?-::~[:~]{10,}::-", "", text, flags=re.S)
+    if re.search(r"</?[a-zA-Z][^>]*>", text):
+        def link(m):
+            url, label = m.group(1).strip(), re.sub(r"<[^>]+>", "", m.group(2)).strip()
+            return label if not url or url == label else f"{label} ({url})" if label else url
+        text = re.sub(r"(?is)<a\s[^>]*?href=[\"']([^\"']*)[\"'][^>]*>(.*?)</a>", link, text)
+        text = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</h[1-6]>|</tr>|</?[uo]l[^>]*>", "\n", text)
+        text = re.sub(r"(?i)<li[^>]*>", "• ", text)
+        text = re.sub(r"<[^>]+>", "", text)
+    text = html.unescape(text).replace("\r\n", "\n").replace("\r", "\n").replace("\xa0", " ")
+    text = "\n".join(line.rstrip() for line in text.split("\n"))
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if len(text) > MAX_DESCRIPTION:
+        text = text[:MAX_DESCRIPTION].rstrip() + " …"
+    return text
 
 
 def fetch_calendar(url: str) -> icalendar.Calendar:
@@ -188,6 +217,7 @@ def collect_events(cfg: dict, range_start: dt.datetime, range_end: dt.datetime):
                 color=cal_cfg.get("color", "#8ab4f8"),
                 calendar=name,
                 location=str(comp.get("LOCATION", "") or ""),
+                description=clean_description(str(comp.get("DESCRIPTION", "") or "")),
             ))
     events.sort(key=lambda e: (e.start.date(), not e.all_day, e.start, e.title))
     return events, errors
@@ -221,6 +251,11 @@ class CalendarWidget:
         self.last_update: dt.datetime | None = None
         self.loading = False
         self.month_offset = 0  # 미니 달력에서 이전/다음 달 이동
+        self.expanded: set = set()   # 설명을 펼쳐 둔 일정
+        self._row_keys: dict = {}    # 목록의 태그 이름 -> 일정 키
+        self._press = None           # 클릭/드래그 구분용
+        self._skip_click = False
+        self._tick_id = None
         self.theme = THEMES.get(self.cfg.get("theme"), THEMES["dark"])
         self.always_on_top = bool(self.state.get("always_on_top", self.cfg["always_on_top"]))
 
@@ -295,6 +330,8 @@ class CalendarWidget:
             padx=0, pady=0, spacing1=1, spacing3=1,
         )
         self.txt.pack(fill="both", expand=True, padx=pad)
+        # 표시 전용이므로 Text 위젯의 기본 동작(드래그·더블클릭으로 글자 선택 등)은 끔
+        self.txt.bindtags(tuple(tag for tag in self.txt.bindtags() if tag != "Text"))
         # 시간 / 제목 열을 맞추기 위한 탭 위치
         col_time = self.f_head.measure("● ")
         col_title = col_time + max(self.f_small.measure("00:00"), self.f_small.measure("~00:00"), self.f_small.measure("종일")) + 10
@@ -306,14 +343,21 @@ class CalendarWidget:
         self.txt.tag_configure("title", font=self.f_norm, foreground=t["fg"])
         self.txt.tag_configure("past", foreground=t["sub"], overstrike=False)
         self.txt.tag_configure("loc", font=self.f_small, foreground=t["sub"])
+        self.txt.tag_configure("more", font=self.f_small, foreground=t["sub"])
+        self.txt.tag_configure("desc", font=self.f_small, foreground=t["fg"], lmargin1=col_title, spacing1=0)
+        self.txt.tag_configure("desc_top", spacing1=4)  # 설명 첫 줄 위에 약간의 여백
+        self.txt.tag_configure("desc_gap", font=(self.f_small.actual("family"), 3))
+        # 설명이 있는 일정 위에서는 손가락 커서
+        self.txt.tag_bind("hasdesc", "<Enter>", lambda e: self.txt.configure(cursor="hand2"))
+        self.txt.tag_bind("hasdesc", "<Leave>", lambda e: self.txt.configure(cursor="arrow"))
         self.txt.tag_configure("empty", font=self.f_small, foreground=t["sub"])
         self.txt.tag_configure("msg", font=self.f_norm, foreground=t["fg"], spacing1=6)
         self.txt.configure(state="disabled")
 
 
-        # 드래그 & 메뉴 바인딩 (모든 위젯에)
-        for w in (self.root, top, self.lbl_date, self.lbl_clock, self.txt, self.lbl_status, self.month_frame):
-            self._bind_common(w)
+        # 드래그 & 메뉴 바인딩. 자식 위젯에서 생긴 이벤트도 창(root)으로 전달되므로 창에만 묶음
+        # (위젯마다 또 묶으면 같은 동작이 두 번씩 실행됨)
+        self._bind_common(self.root)
         self.txt.bind("<MouseWheel>", self._on_wheel)          # Windows / macOS
         self.txt.bind("<Button-4>", lambda e: self.txt.yview_scroll(-2, "units"))  # Linux
         self.txt.bind("<Button-5>", lambda e: self.txt.yview_scroll(2, "units"))
@@ -323,7 +367,7 @@ class CalendarWidget:
         w.bind("<B1-Motion>", self._drag_move, add="+")
         w.bind("<ButtonRelease-1>", self._drag_end, add="+")
         w.bind("<Button-3>", self._show_menu, add="+")
-        w.bind("<Double-Button-1>", lambda e: self._open_google_calendar(), add="+")
+        w.bind("<Double-Button-1>", self._on_double_click, add="+")
 
     def _build_menu(self):
         self.menu = tk.Menu(self.root, tearoff=0)
@@ -340,15 +384,39 @@ class CalendarWidget:
     # ---- 이벤트 핸들러 ----------------------------------------------------
     def _drag_start(self, e):
         self._drag = (e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y())
+        self._press = (e.x_root, e.y_root)
 
     def _drag_move(self, e):
         if self._drag:
             self.root.geometry(f"+{e.x_root - self._drag[0]}+{e.y_root - self._drag[1]}")
 
     def _drag_end(self, e):
+        press, self._press = self._press, None
+        skip, self._skip_click = self._skip_click, False
+        moved = press is None or abs(e.x_root - press[0]) + abs(e.y_root - press[1]) > 4
         if self._drag:
             self._drag = None
-            self._save_state()
+            if moved:
+                self._save_state()
+        if not moved and not skip and e.widget is self.txt:
+            self._toggle_description_at(e.x, e.y)
+
+    def _on_double_click(self, e):
+        self._skip_click = True  # 더블클릭의 두 번째 클릭으로 설명이 다시 접히지 않게
+        self._open_google_calendar()
+
+    def _toggle_description_at(self, x, y):
+        """일정 목록에서 (x, y) 위치의 일정 설명을 펼치거나 접음."""
+        index = self.txt.index(f"@{x},{y}")
+        box = self.txt.dlineinfo(index)
+        if not box or not (box[1] <= y < box[1] + box[3]):
+            return  # 글자가 없는 빈 곳을 누름
+        for tag in self.txt.tag_names(index):
+            key = self._row_keys.get(tag)
+            if key is not None:
+                self.expanded.symmetric_difference_update({key})
+                self._render_list(dt.date.today())
+                return
 
     def _on_wheel(self, e):
         self.txt.yview_scroll(int(-e.delta / 40) or (-1 if e.delta > 0 else 1), "units")
@@ -378,7 +446,7 @@ class CalendarWidget:
         # 그 폴더를 지워 버림. 새 인스턴스가 자기 임시 폴더를 따로 풀도록 PyInstaller 에 알려 줌.
         env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
         subprocess.Popen(args, cwd=str(APP_DIR), env=env)
-        self.root.destroy()
+        self._close()
 
     def _save_state(self):
         self.state.update({
@@ -393,6 +461,12 @@ class CalendarWidget:
 
     def quit(self):
         self._save_state()
+        self._close()
+
+    def _close(self):
+        if self._tick_id is not None:  # 창이 사라진 뒤 시계 갱신이 돌지 않게
+            self.root.after_cancel(self._tick_id)
+            self._tick_id = None
         self.root.destroy()
 
     # ---- 데이터 갱신 ------------------------------------------------------
@@ -432,7 +506,7 @@ class CalendarWidget:
             self.refresh()
         elif now.second == 0:
             self.render()  # 지난 일정 흐리게 처리 등
-        self.root.after(1000 - now.microsecond // 1000, self._tick)
+        self._tick_id = self.root.after(1000 - now.microsecond // 1000, self._tick)
 
     # ---- 그리기 ------------------------------------------------------------
     def render(self):
@@ -494,8 +568,6 @@ class CalendarWidget:
                                bg=t["bg"], fg=t["accent"], font=self.f_small, height=1, pady=0, bd=0)
                 dot.configure(font=(self.f_small.actual("family"), 6))
                 dot.pack()
-                for w in (cell, lbl, dot):
-                    self._bind_common(w)
         for i in range(7):
             self.month_frame.grid_columnconfigure(i, weight=1, uniform="day")
 
@@ -506,7 +578,14 @@ class CalendarWidget:
 
     def _render_list(self, today: dt.date):
         txt = self.txt
-        txt.configure(state="normal")
+        # 다시 그려도 보던 위치가 유지되도록 맨 위에 보이는 줄과 그 줄이 잘린 정도를 기억
+        top_index = txt.index("@0,0")
+        top_info = txt.dlineinfo(top_index)
+        top_offset = top_info[1] if top_info else 0
+        for tag in self._row_keys:
+            txt.tag_delete(tag)
+        self._row_keys = {}
+        txt.configure(state="normal", cursor="arrow")
         txt.delete("1.0", "end")
 
         if not any(c.get("url") and "여기에" not in c.get("url", "") for c in self.cfg.get("calendars", [])):
@@ -540,7 +619,6 @@ class CalendarWidget:
                 past = (not e.all_day) and e.end <= now and e.end > e.start and day == today
                 color_tag = f"c_{e.color}"
                 txt.tag_configure(color_tag, foreground=e.color, font=self.f_head)
-                txt.insert("end", "● ", (color_tag, "indent"))
                 if e.all_day:
                     time_str = "종일"
                 elif e.start.date() < day:
@@ -548,13 +626,35 @@ class CalendarWidget:
                 else:
                     time_str = e.start.strftime("%H:%M")
                 tags = ("past",) if past else ()
-                txt.insert("end", time_str, ("time", "indent") + tags)
-                txt.insert("end", "\t" + e.title + "\n", ("title", "indent") + tags)
+                row: tuple = ()
+                is_open = False
+                if e.description:  # 클릭하면 설명을 펼칠 수 있는 줄
+                    key = (e.calendar, e.title, e.start, day)
+                    row_tag = f"row_{len(self._row_keys)}"
+                    self._row_keys[row_tag] = key
+                    row = ("hasdesc", row_tag)
+                    is_open = key in self.expanded
+                txt.insert("end", "● ", (color_tag, "indent") + row)
+                txt.insert("end", time_str, ("time", "indent") + tags + row)
+                txt.insert("end", "\t" + e.title, ("title", "indent") + tags + row)
+                if e.description:
+                    txt.insert("end", "  ▽" if is_open else "  ▷", ("more", "indent") + row)
+                txt.insert("end", "\n", ("title", "indent") + row)
                 if e.location and self.cfg.get("show_location", True):
-                    txt.insert("end", "\t" + e.location + "\n", ("loc", "indent"))
+                    txt.insert("end", "\t" + e.location + "\n", ("loc", "indent") + row)
+                if is_open:
+                    first, _, rest = e.description.partition("\n")
+                    txt.insert("end", first + "\n", ("desc", "desc_top", "indent") + row)
+                    if rest:
+                        txt.insert("end", rest + "\n", ("desc", "indent") + row)
+                    txt.insert("end", "\n", ("desc_gap",))
         if not shown_any:
             txt.insert("end", "다가오는 일정이 없어요.", "empty")
         txt.configure(state="disabled")
+        txt.yview(top_index)
+        if top_offset:
+            txt.update_idletasks()
+            txt.yview_scroll(-top_offset, "pixels")
 
     def _render_status(self):
         if self.loading:
