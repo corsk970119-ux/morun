@@ -94,7 +94,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 
 body[data-side='left'] .panel { border-left: 0; border-right: 1px solid rgba(255, 255, 255, 0.1); }
 /* 바탕이 비치는 곳에 바로 얹힌 글자는 밝은 배경화면에서도 읽히게 옅은 그림자를 준다 */
-.head, .weekdays, .num, .col-head, .empty, .more, .foot { text-shadow: 0 0 6px rgba(0, 0, 0, 0.5); }
+.head, .weekdays, .num, .more, .foot { text-shadow: 0 0 6px rgba(0, 0, 0, 0.5); }
 .cell.today .num { text-shadow: none; }
 
 .head { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
@@ -126,7 +126,7 @@ body[data-side='left'] .panel { border-left: 0; border-right: 1px solid rgba(255
 .btn:disabled { opacity: 0.5; cursor: default; }
 
 /* ── 월간 달력 ──────────────────────────────────────── */
-.month { flex: 1.36 1 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.month { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 .weekdays {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -194,104 +194,68 @@ body[data-side='left'] .panel { border-left: 0; border-right: 1px solid rgba(255
   text-align: center;
 }
 .chip {
-  display: block;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   border: 0;
   text-align: left;
   font-family: inherit;
-  font-size: 11px;
-  line-height: 17px;
-  height: 17px;
-  padding: 0 4px;
-  border-radius: 4px;
-  white-space: nowrap;
+  padding: 2px 5px;
+  border-radius: 5px;
   overflow: hidden;
-  text-overflow: ellipsis;
   flex-shrink: 0;
   cursor: pointer;
 }
 .chip:hover { filter: brightness(1.2); }
-.chip-time { margin-right: 3px; opacity: 0.82; font-variant-numeric: tabular-nums; }
+.chip-time { font-size: 11px; line-height: 14px; opacity: 0.82; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 제목은 두 줄까지 보여 준다 */
+.chip-title {
+  font-size: 12px;
+  line-height: 16px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.chip.pending { opacity: 0.6; }
 .cell.out .chip { opacity: 0.55; }
-.more { font-size: 11px; line-height: 14px; padding: 0 4px; color: var(--sub); flex-shrink: 0; }
-
-/* ── 날짜별 3열 ─────────────────────────────────────── */
-.days { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.col {
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  min-height: 0;
-}
-.col.is-today { border-color: var(--accent); background: rgba(127, 178, 255, 0.1); }
-.col-head { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.col-head h2 { margin: 0; font-size: 15px; font-weight: 700; line-height: 22px; color: var(--fg-strong); white-space: nowrap; }
-.col.is-today .col-head h2 { color: var(--accent); }
-.col-head h2.sat { color: var(--sat); }
-.col-head h2.sun { color: var(--sun); }
-.col-sub { flex: 1; text-align: right; font-size: 12px; line-height: 22px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.col-add {
-  width: 24px;
-  height: 24px;
-  margin: -1px -4px -1px 0;
-  padding: 0;
+.more {
+  align-self: flex-start;
   border: 0;
-  border-radius: 6px;
   background: transparent;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  padding: 0 5px;
+  border-radius: 4px;
   color: var(--sub);
-  display: flex;
-  align-items: center;
-  justify-content: center;
   flex-shrink: 0;
+  cursor: pointer;
 }
-.col-add:hover { background: rgba(255, 255, 255, 0.1); color: var(--fg-strong); }
-.col-add svg { width: 16px; height: 16px; }
-.col-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; scrollbar-width: none; }
-.col-list::-webkit-scrollbar { width: 0; height: 0; }
-.card {
-  position: relative;
+.more:hover { background: rgba(255, 255, 255, 0.12); color: var(--fg-strong); }
+
+/* ── 하루 일정 창 ───────────────────────────────────── */
+.day-list { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; }
+.day-row {
   padding: 8px 10px;
+  border: 0;
   border-radius: 8px;
   display: flex;
   flex-direction: column;
   gap: 1px;
   flex-shrink: 0;
   cursor: pointer;
-  border: 0;
   text-align: left;
+  font-family: inherit;
   color: inherit;
   min-width: 0;
 }
-.card:hover { filter: brightness(1.12); }
-.card .time { font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card .title { font-size: 15px; font-weight: 700; line-height: 22px; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card .meta { font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card.past { background: rgba(255, 255, 255, 0.07) !important; }
-.card.past .time, .card.past .title, .card.past .meta { color: var(--muted) !important; font-weight: 400; }
-.card.pending { opacity: 0.6; }
-.card .del {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: rgba(8, 11, 16, 0.55);
-  color: #ffffff;
-  display: none;
-  align-items: center;
-  justify-content: center;
-}
-.card:hover .del, .card .del:focus-visible { display: flex; }
-.card .del:hover { background: rgba(8, 11, 16, 0.85); }
-.card .del svg { width: 14px; height: 14px; }
+.day-row:hover { filter: brightness(1.12); }
+.day-row .time { font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.day-row .title { font-size: 15px; font-weight: 700; line-height: 22px; color: #ffffff; overflow-wrap: anywhere; }
+.day-row .meta { font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.day-row.pending { opacity: 0.6; }
 .empty { font-size: 13px; line-height: 20px; color: var(--muted); padding: 4px 2px; }
 
 /* ── 한 줄 입력 ─────────────────────────────────────── */

@@ -34,8 +34,6 @@
     <div id="grid" class="grid"></div>
   </section>
 
-  <section id="days" class="days" aria-label="날짜별 일정"></section>
-
   <section class="quick">
     <div id="preview" class="preview" hidden></div>
     <form id="quickForm" class="quick-bar" autocomplete="off">
@@ -108,6 +106,22 @@
       <button type="submit" id="editSave" class="btn primary">저장</button>
     </div>
   </form>
+</div>
+
+<!-- 하루 일정 (달력 칸에 다 안 들어가서 "+N"을 눌렀을 때) -->
+<div id="dayModal" class="modal" hidden>
+  <div class="sheet" role="dialog" aria-labelledby="dayHeading">
+    <div class="sheet-head">
+      <h2 id="dayHeading"></h2>
+      <span id="dayCount" class="cal-tag"></span>
+    </div>
+    <div id="dayList" class="day-list"></div>
+    <div class="sheet-actions">
+      <button type="button" id="dayAdd" class="btn">이 날짜에 추가</button>
+      <span class="spacer"></span>
+      <button type="button" id="dayClose" class="btn">닫기</button>
+    </div>
+  </div>
 </div>
 
 <!-- 설정 / 첫 연결 -->

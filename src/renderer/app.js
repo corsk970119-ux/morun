@@ -36,7 +36,6 @@
     return svg;
   }
   const ICON_X = 'M6 6l12 12M18 6L6 18';
-  const ICON_PLUS = 'M12 5v14M5 12h14';
 
   // ── 상태 ─────────────────────────────────────────────
   const now0 = new Date();
@@ -45,7 +44,8 @@
     today: sod(now0),
     viewY: now0.getFullYear(),
     viewM: now0.getMonth(),
-    selected: sod(now0), // 3열의 첫 날짜
+    selected: sod(now0), // 달력에서 고른 날짜
+    dayOpen: null, // "하루 일정" 창에 띄운 날짜
     addDate: null, // 한 줄 입력의 기준 날짜 (null이면 오늘)
     calendars: [],
     events: [],
@@ -167,13 +167,55 @@
     return { start, weeks, end: addDays(start, weeks * 7) };
   }
 
+  // 그 날짜 안에서 일정이 차지하는 시간을 글로 ("14:00 – 15:00", "종일", "– 11:00" …)
+  function timeTextOn(e, date) {
+    const s = evStart(e);
+    const en = evEnd(e);
+    if (e.allDay) {
+      const last = addDays(en, -1);
+      return same(s, last) ? '종일' : `종일 · ${last.getMonth() + 1}/${last.getDate()}까지`;
+    }
+    const startsEarlier = sod(s) < date;
+    const endsLater = sod(en) > date && en.getTime() !== addDays(date, 1).getTime();
+    if (startsEarlier && endsLater) return '종일';
+    if (startsEarlier) return `– ${hm(en)}`;
+    if (endsLater) return `${hm(s)} –`;
+    return `${hm(s)} – ${hm(en)}`;
+  }
+
+  const MAX_CHIPS = 8; // 한 칸에 그려 보는 일정 수의 상한 (넘치면 어차피 "+N"으로 접힌다)
+
+  function chipFor(e, date) {
+    const c = eventColors(e);
+    const chip = el('button', 'chip');
+    chip.type = 'button';
+    chip.style.background = c.bg;
+    chip.style.color = c.fg;
+    if (e.pending) chip.classList.add('pending');
+    // 시간이 정해진 일정은 시작 시간을 제목 위에 적는다 (이틀 이상 걸친 일정은 첫날에만)
+    const startsHere = !e.allDay && same(evStart(e), date);
+    if (startsHere) chip.appendChild(el('span', 'chip-time', shortTime(evStart(e))));
+    chip.appendChild(el('span', 'chip-title', e.title));
+    chip.title = `${timeTextOn(e, date)} · ${e.title}${e.location ? ` · ${e.location}` : ''}`;
+    chip.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      openEdit(e);
+    });
+    chip.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Delete' && !e.readOnly && !e.pending) {
+        ev.preventDefault();
+        removeEvent(e);
+      }
+    });
+    return chip;
+  }
+
   function renderGrid() {
     const grid = $('grid');
     const { start, weeks } = gridRange();
     grid.style.gridTemplateRows = `repeat(${weeks}, minmax(0, 1fr))`;
-    const cellH = grid.clientHeight / weeks;
-    const avail = cellH - 1 - 8 - 20; // 날짜 숫자 아래에 남는 높이 (일정 한 줄 = 20px, "+N" 줄 = 17px)
     const frag = document.createDocumentFragment();
+    const cells = [];
 
     for (let i = 0; i < weeks * 7; i++) {
       const date = addDays(start, i);
@@ -194,30 +236,14 @@
       );
       cell.appendChild(el('span', 'num', String(date.getDate())));
 
-      const shown = list.length * 20 <= avail ? list.length : Math.max(0, Math.floor((avail - 17) / 20));
-      for (let k = 0; k < shown; k++) {
-        const e = list[k];
-        const c = eventColors(e);
-        const chip = el('button', 'chip');
-        chip.type = 'button';
-        chip.style.background = c.bg;
-        chip.style.color = c.fg;
-        // 시간이 정해진 일정은 시작 시간을 앞에 붙인다 (이틀 이상 걸친 일정은 첫날에만)
-        const startsHere = !e.allDay && same(evStart(e), date);
-        if (startsHere) chip.appendChild(el('span', 'chip-time', shortTime(evStart(e))));
-        chip.appendChild(document.createTextNode(e.title));
-        chip.title = startsHere ? `${hm(evStart(e))} ${e.title}` : e.title;
-        chip.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          openEdit(e);
-        });
-        cell.appendChild(chip);
-      }
-      if (list.length > shown && avail >= 17) cell.appendChild(el('span', 'more', `+${list.length - shown}`));
+      const chips = list.slice(0, MAX_CHIPS).map((e) => chipFor(e, date));
+      for (const chip of chips) cell.appendChild(chip);
+      if (chips.length) cells.push({ cell, date, chips, total: list.length });
 
       cell.addEventListener('click', () => selectDate(date));
       cell.addEventListener('dblclick', () => $('quickInput').focus());
       cell.addEventListener('keydown', (ev) => {
+        if (ev.target !== cell) return;
         if (ev.key === 'Enter' || ev.key === ' ') {
           ev.preventDefault();
           selectDate(date);
@@ -226,129 +252,75 @@
       frag.appendChild(cell);
     }
     grid.replaceChildren(frag);
-  }
 
-  // ── 그리기: 날짜별 3열 ───────────────────────────────
-  function relativeLabel(start, end, now) {
-    const diff = Math.ceil((start - now) / 60000);
-    if (diff <= 0) return end > now ? '진행 중' : '';
-    if (diff < 60) return `${diff}분 뒤`;
-    if (diff < 12 * 60) return `${Math.floor(diff / 60)}시간 뒤`;
-    return '';
-  }
-
-  function renderDays() {
-    const wrap = $('days');
-    const now = new Date();
-    const frag = document.createDocumentFragment();
-    let nextMarked = false;
-
-    for (let k = 0; k < 3; k++) {
-      const date = addDays(state.selected, k);
-      const isToday = same(date, state.today);
-      const isTomorrow = same(date, addDays(state.today, 1));
-      const col = el('div', 'col' + (isToday ? ' is-today' : ''));
-
-      const head = el('div', 'col-head');
-      const h2 = el('h2', null, isToday ? '오늘' : isTomorrow ? '내일' : `${WD[date.getDay()]}요일`);
-      if (!isToday && !isTomorrow) {
-        if (date.getDay() === 6) h2.classList.add('sat');
-        if (date.getDay() === 0) h2.classList.add('sun');
-      }
-      const otherMonth = date.getMonth() !== state.today.getMonth() || date.getFullYear() !== state.today.getFullYear();
-      let sub = otherMonth ? `${date.getMonth() + 1}월 ${date.getDate()}일` : `${date.getDate()}일`;
-      if (isToday || isTomorrow) sub += ` ${WD[date.getDay()]}`;
-      head.appendChild(h2);
-      head.appendChild(el('span', 'col-sub', sub));
-      const add = el('button', 'col-add');
-      add.type = 'button';
-      add.setAttribute('aria-label', `${date.getMonth() + 1}월 ${date.getDate()}일에 일정 추가`);
-      add.appendChild(icon(ICON_PLUS));
-      add.addEventListener('click', () => {
-        state.addDate = date;
-        renderQuick();
-        $('quickInput').focus();
-      });
-      head.appendChild(add);
-      col.appendChild(head);
-
-      const listEl = el('div', 'col-list');
-      const list = eventsOn(date);
-      if (!list.length) listEl.appendChild(el('div', 'empty', '일정 없음'));
-      for (const e of list) {
-        const c = eventColors(e);
-        const s = evStart(e);
-        const en = evEnd(e);
-        const card = el('div', 'card');
-        card.tabIndex = 0;
-        card.setAttribute('role', 'button');
-        card.style.background = c.bg;
-        if (e.pending) card.classList.add('pending');
-
-        let timeText;
-        const meta = [];
-        if (e.allDay) {
-          const last = addDays(en, -1);
-          timeText = same(s, last) ? '종일' : `종일 · ${last.getMonth() + 1}/${last.getDate()}까지`;
-        } else {
-          const startsEarlier = sod(s) < date;
-          const endsLater = sod(en) > date && en.getTime() !== addDays(date, 1).getTime();
-          if (startsEarlier && endsLater) timeText = '종일';
-          else if (startsEarlier) timeText = `– ${hm(en)}`;
-          else if (endsLater) timeText = `${hm(s)} –`;
-          else timeText = `${hm(s)} – ${hm(en)}`;
-          if (isToday) {
-            if (en <= now) {
-              card.classList.add('past');
-              timeText += ' · 끝남';
-            } else if (!nextMarked) {
-              const rel = relativeLabel(s, en, now);
-              if (rel) meta.push(rel);
-              nextMarked = true;
-            }
-          }
-        }
-        if (e.location) meta.unshift(e.location);
-
-        const time = el('span', 'time', timeText);
-        time.style.color = c.fg;
-        card.appendChild(time);
-        card.appendChild(el('span', 'title', e.title));
-        if (meta.length) {
-          const m = el('span', 'meta', meta.join(' · '));
-          m.style.color = c.fg;
-          card.appendChild(m);
-        }
-        card.setAttribute('aria-label', `${e.title}, ${timeText}`);
-        card.title = e.title;
-
-        if (!e.readOnly && !e.pending) {
-          const del = el('button', 'del');
-          del.type = 'button';
-          del.setAttribute('aria-label', `${e.title} 삭제`);
-          del.appendChild(icon(ICON_X));
-          del.addEventListener('click', (ev) => {
+    // 칸에 다 안 들어가는 일정은 뒤에서부터 빼고 "+N"으로 접는다. "+N"을 누르면 그날 일정이 모두 나온다.
+    for (const { cell, date, chips, total } of cells) {
+      if (!cell.clientHeight) continue; // 창이 안 보일 때는 재지 않는다
+      let more = null;
+      const setMore = () => {
+        const hidden = total - chips.length;
+        if (!hidden) return;
+        if (!more) {
+          more = el('button', 'more');
+          more.type = 'button';
+          more.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            removeEvent(e);
+            openDay(date);
           });
-          card.appendChild(del);
+          cell.appendChild(more);
         }
-        card.addEventListener('click', () => openEdit(e));
-        card.addEventListener('keydown', (ev) => {
-          if (ev.target !== card) return;
-          if (ev.key === 'Enter' || ev.key === ' ') {
-            ev.preventDefault();
-            openEdit(e);
-          } else if (ev.key === 'Delete' && !e.readOnly) {
-            removeEvent(e);
-          }
-        });
-        listEl.appendChild(card);
+        more.textContent = `+${hidden}`;
+        more.setAttribute('aria-label', `${date.getMonth() + 1}월 ${date.getDate()}일 일정 ${hidden}개 더 보기`);
+      };
+      setMore();
+      while (chips.length && cell.scrollHeight > cell.clientHeight) {
+        chips.pop().remove();
+        setMore();
       }
-      col.appendChild(listEl);
-      frag.appendChild(col);
     }
-    wrap.replaceChildren(frag);
+  }
+
+  // ── 하루 일정 창 ("+N"을 눌렀을 때) ─────────────────
+  function renderDay() {
+    const date = state.dayOpen;
+    if (!date) return;
+    const list = eventsOn(date);
+    $('dayHeading').textContent = dateLabel(date);
+    $('dayCount').textContent = list.length ? `일정 ${list.length}개` : '';
+    const frag = document.createDocumentFragment();
+    if (!list.length) frag.appendChild(el('div', 'empty', '일정 없음'));
+    for (const e of list) {
+      const c = eventColors(e);
+      const row = el('button', 'day-row');
+      row.type = 'button';
+      row.style.background = c.bg;
+      if (e.pending) row.classList.add('pending');
+      const time = el('span', 'time', timeTextOn(e, date));
+      time.style.color = c.fg;
+      row.appendChild(time);
+      row.appendChild(el('span', 'title', e.title));
+      if (e.location) {
+        const m = el('span', 'meta', e.location);
+        m.style.color = c.fg;
+        row.appendChild(m);
+      }
+      row.addEventListener('click', () => {
+        closeDay();
+        openEdit(e);
+      });
+      frag.appendChild(row);
+    }
+    $('dayList').replaceChildren(frag);
+  }
+  function openDay(date) {
+    state.dayOpen = sod(date);
+    renderDay();
+    $('dayModal').hidden = false;
+    $('dayClose').focus();
+  }
+  function closeDay() {
+    $('dayModal').hidden = true;
+    state.dayOpen = null;
   }
 
   // ── 그리기: 바닥줄 ───────────────────────────────────
@@ -413,7 +385,7 @@
     indexEvents();
     renderHeader();
     renderGrid();
-    renderDays();
+    renderDay();
     renderFooter();
     renderQuick();
   }
@@ -444,11 +416,11 @@
   }
 
   // ── 일정 불러오기 ────────────────────────────────────
-  // 지금 화면에 꼭 필요한 범위 (보고 있는 달 + 오늘·선택한 날부터 3일)
+  // 지금 화면에 꼭 필요한 범위 (보고 있는 달 + 머리말에 일정 수를 적는 오늘)
   function neededRange() {
     const g = gridRange();
-    const lo = new Date(Math.min(g.start, state.selected, state.today));
-    const hi = new Date(Math.max(g.end, addDays(state.selected, 3), addDays(state.today, 3)));
+    const lo = new Date(Math.min(g.start, state.today));
+    const hi = new Date(Math.max(g.end, addDays(state.today, 1)));
     return { lo, hi };
   }
   // 한 번에 받아 두는 범위: 보고 있는 달의 앞 3달 ~ 뒤 3달.
@@ -1178,7 +1150,6 @@
       return;
     }
     renderHeader();
-    renderDays(); // "40분 뒤", "끝남" 갱신
     if (Date.now() - state.lastLoad > 5 * 60 * 1000 && !state.loading) load();
   }
 
@@ -1222,11 +1193,22 @@
     $('modal').addEventListener('mousedown', (ev) => {
       if (ev.target === $('modal')) closeEdit();
     });
+    $('dayClose').addEventListener('click', closeDay);
+    $('dayAdd').addEventListener('click', () => {
+      const d = state.dayOpen;
+      closeDay();
+      if (d) selectDate(d);
+      input.focus();
+    });
+    $('dayModal').addEventListener('mousedown', (ev) => {
+      if (ev.target === $('dayModal')) closeDay();
+    });
     $('overlayClose').addEventListener('click', closeOverlay);
 
     document.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape') {
         if (!$('modal').hidden) return closeEdit();
+        if (!$('dayModal').hidden) return closeDay();
         if (!$('overlay').hidden && !$('overlayClose').hidden) return closeOverlay();
         if (document.activeElement === input) {
           if (input.value) {
@@ -1239,7 +1221,7 @@
         return;
       }
       // 아무 데서나 글자를 치면 한 줄 입력으로
-      if (!$('modal').hidden || !$('overlay').hidden) return;
+      if (!$('modal').hidden || !$('dayModal').hidden || !$('overlay').hidden) return;
       const t = ev.target;
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
