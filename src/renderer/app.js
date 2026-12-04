@@ -341,11 +341,8 @@
       item.appendChild(document.createTextNode(text));
       frag.appendChild(item);
     };
-    if (colorMode() === 'type') {
-      addLegend(TYPE_COLORS.timed.dot, '시간 일정');
-      addLegend(TYPE_COLORS.allDay.dot, '종일 일정');
-      if (cals.some((c) => c.holiday)) addLegend(TYPE_COLORS.holiday.dot, '휴일');
-    } else {
+    // 색 설명은 캘린더별로 칠할 때만 적는다 (어느 색이 어느 캘린더인지). 시간·종일로 칠할 때는 적지 않는다.
+    if (colorMode() === 'calendar') {
       cals.slice(0, 4).forEach((c) => addLegend(colorsFor(c).dot, c.name.length > 8 ? c.name.slice(0, 8) + '…' : c.name));
       if (cals.length > 4) frag.appendChild(el('span', null, `+${cals.length - 4}`));
     }
