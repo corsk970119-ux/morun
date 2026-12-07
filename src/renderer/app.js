@@ -622,7 +622,10 @@
     const body = Object.assign({ calendarId: cal.id, title: r.title, location: '' }, payloadOf(r.allDay, r.start, r.end));
     const temp = Object.assign({ id: 'tmp' + state.tmpSeq++, pending: true, recurring: false, readOnly: false, link: '' }, body);
     state.events.push(temp);
+    // 하나 넣고 나면 입력창을 비운다: 글자와 함께, 날짜를 눌러 생긴 "○/○에 추가" 표시도 지운다
+    const addDate = state.addDate;
     input.value = '';
+    state.addDate = null;
     renderAll();
     try {
       const created = await api.create(body);
@@ -633,7 +636,11 @@
       });
     } catch (e) {
       state.events = state.events.filter((x) => x.id !== temp.id);
-      if (!input.value) input.value = text;
+      // 넣지 못했으면 다시 시도할 수 있게 글자와 날짜 표시를 되돌린다 (그사이 새로 적거나 고른 것은 건드리지 않는다)
+      if (!input.value) {
+        input.value = text;
+        if (!state.addDate) state.addDate = addDate;
+      }
       renderAll();
       showError(e);
     }
