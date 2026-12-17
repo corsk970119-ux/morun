@@ -1,5 +1,5 @@
 // 바탕화면 캘린더 — 화면(렌더러)
-// 월간 달력 + 날짜별 3열 + 한 줄 입력 + 일정 수정/삭제 + 설정.
+// 월간 달력 + 한 줄 입력 + 일정 수정/삭제 + 설정.
 (() => {
   'use strict';
 
@@ -154,10 +154,13 @@
 
   // ── 그리기: 머리말 ───────────────────────────────────
   function renderHeader() {
-    $('monthTitle').textContent = `${state.viewY}년 ${state.viewM + 1}월`;
+    $('monthNumber').textContent = String(state.viewM + 1);
+    $('yearNumber').textContent = String(state.viewY);
+    $('monthTitle').setAttribute('aria-label', `${state.viewY}년 ${state.viewM + 1}월`);
     const t = state.today;
     const n = eventsOn(t).filter((e) => !e.holidayKind).length;
     $('todayLine').textContent = `오늘은 ${t.getDate()}일 ${WD[t.getDay()]}요일 · ${n ? `일정 ${n}개` : '일정 없음'}`;
+    $('goToday').title = $('todayLine').textContent;
   }
 
   // ── 그리기: 월간 달력 (월요일 시작) ──────────────────
@@ -192,8 +195,10 @@
     const c = eventColors(e);
     const chip = el('button', 'chip');
     chip.type = 'button';
-    chip.style.background = c.bg;
-    chip.style.color = c.fg;
+    // 월간 달력에서는 글자만 칠한다. 하루 일정 창은 기존 색을 유지한다.
+    if (e.holidayKind) chip.classList.add(e.holidayKind);
+    else if (colorMode() === 'calendar') chip.style.setProperty('--calendar-ink', c.dot);
+    else if (e.allDay) chip.classList.add('all-day');
     if (e.pending) chip.classList.add('pending');
     // 시간이 정해진 일정은 시작 시간을 제목 위에 적는다 (이틀 이상 걸친 일정은 첫날에만)
     const startsHere = !e.allDay && same(evStart(e), date);
@@ -213,9 +218,35 @@
     return chip;
   }
 
+  // 같은 종일 일정이 첫 줄에서 이어지는 구간만 연결한다. 주와 달의 경계에서 다시 시작한다.
+  // 다른 일정이 위에 끼면 그날은 일반 일정으로 남겨서 제목과 클릭 영역이 겹치지 않게 한다.
+  function joinRanges(slots) {
+    for (let i = 0; i < slots.length; i++) {
+      const first = slots[i];
+      if (!first.event || !first.event.allDay || first.event.holidayKind) continue;
+      let end = i + 1;
+      while (end < slots.length && end % 7 && slots[end].event === first.event &&
+             slots[end].date.getMonth() === first.date.getMonth()) end++;
+      if (end === i + 1) continue;
+      const lead = first.chips[0];
+      lead.classList.add('range');
+      lead.style.setProperty('--days', String(end - i));
+      lead.setAttribute('aria-label', `${first.date.getDate()}일부터 ${slots[end - 1].date.getDate()}일까지 · ${first.event.title}`);
+      for (let j = i + 1; j < end; j++) {
+        // 다른 일정의 세로 위치와 +N 개수는 원래대로 유지한다.
+        const space = slots[j].chips[0];
+        space.classList.add('range-space');
+        space.tabIndex = -1;
+        space.setAttribute('aria-hidden', 'true');
+      }
+      i = end - 1;
+    }
+  }
+
   function renderGrid() {
     const grid = $('grid');
     const { start, weeks } = gridRange();
+    grid.dataset.weeks = String(weeks);
     grid.style.gridTemplateRows = `repeat(${weeks}, minmax(0, 1fr))`;
     const frag = document.createDocumentFragment();
     const cells = [];
@@ -242,7 +273,7 @@
 
       const chips = list.slice(0, MAX_CHIPS).map((e) => chipFor(e, date));
       for (const chip of chips) cell.appendChild(chip);
-      if (chips.length) cells.push({ cell, date, chips, total: list.length });
+      cells.push({ cell, date, chips, event: list[0], total: list.length });
 
       cell.addEventListener('click', () => selectDate(date));
       cell.addEventListener('dblclick', () => $('quickInput').focus());
@@ -255,11 +286,12 @@
       });
       frag.appendChild(cell);
     }
+    joinRanges(cells);
     grid.replaceChildren(frag);
 
     // 칸에 다 안 들어가는 일정은 뒤에서부터 빼고 "+N"으로 접는다. "+N"을 누르면 그날 일정이 모두 나온다.
     for (const { cell, date, chips, total } of cells) {
-      if (!cell.clientHeight) continue; // 창이 안 보일 때는 재지 않는다
+      if (!total || !cell.clientHeight) continue; // 창이 안 보일 때는 재지 않는다
       let more = null;
       const setMore = () => {
         const hidden = total - chips.length;
@@ -359,6 +391,8 @@
     else if (state.updatedAt) status.textContent = `${hm(new Date(state.updatedAt))} 업데이트${state.app && state.app.demo ? ' · 예시 데이터' : ''}`;
     else status.textContent = '';
     status.title = state.error || '';
+    status.hidden = !status.textContent || !(state.error || !state.updatedAt || state.app.demo);
+    $('refreshBtn').title = state.updatedAt ? `마지막 업데이트 ${hm(new Date(state.updatedAt))} · 지금 새로고침` : '지금 새로고침';
     $('refreshBtn').classList.toggle('spin', state.loading);
     renderUpdate();
   }
@@ -1264,10 +1298,12 @@
     });
 
     let resizeRaf = 0;
-    window.addEventListener('resize', () => {
+    // 새 버전 안내나 오류가 표시될 때도 달력 높이에 맞춰 +N을 다시 계산한다.
+    const resizeGrid = new ResizeObserver(() => {
       cancelAnimationFrame(resizeRaf);
       resizeRaf = requestAnimationFrame(renderGrid);
     });
+    resizeGrid.observe($('grid'));
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && Date.now() - state.lastLoad > 60 * 1000) load();
     });
