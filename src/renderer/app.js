@@ -87,8 +87,8 @@
     }
     for (const list of map.values()) {
       list.sort((a, b) => {
-        const ha = calOf(a) && calOf(a).holiday ? 0 : 1;
-        const hb = calOf(b) && calOf(b).holiday ? 0 : 1;
+        const ha = holidayOrder[a.holidayKind] ?? 2;
+        const hb = holidayOrder[b.holidayKind] ?? 2;
         return ha - hb || Number(b.allDay) - Number(a.allDay) || evStart(a) - evStart(b) || a.title.localeCompare(b.title, 'ko');
       });
     }
@@ -122,7 +122,8 @@
   const colorCache = new Map();
   function colorsFor(cal) {
     if (!cal) return { bg: '#1f3a63', fg: '#d4e4ff', dot: '#7fb2ff' };
-    if (cal.holiday) return { bg: '#5c2026', fg: '#ffd0d3', dot: '#ff9d9d' };
+    // 캘린더 자체를 나타내는 점에는 공휴일과 기념일 두 색을 함께 보여 준다.
+    if (cal.holiday) return { dot: `linear-gradient(90deg, ${TYPE_COLORS.holiday.dot} 50%, ${TYPE_COLORS.observance.dot} 50%)` };
     if (colorCache.has(cal.color)) return colorCache.get(cal.color);
     const [h, s] = hexToHsl(cal.color);
     const c =
@@ -133,16 +134,18 @@
     return c;
   }
 
-  // 일정 종류로 색을 나눈다: 시간이 정해진 일정은 파랑, 종일 일정은 주황, 휴일은 빨강
+  // 공휴일과 기념일은 색 설정과 관계없이 구분한다.
+  const holidayOrder = { holiday: 0, observance: 1 };
   const TYPE_COLORS = {
     timed: { bg: '#1f3a63', fg: '#d4e4ff', dot: '#7fb2ff' },
     allDay: { bg: '#5c3814', fg: '#ffe0bf', dot: '#ffb870' },
     holiday: { bg: '#5c2026', fg: '#ffd0d3', dot: '#ff9d9d' },
+    observance: { bg: '#164633', fg: '#c7f7db', dot: '#82e5ae' },
   };
   const colorMode = () => (state.app && state.app.settings.colorBy === 'calendar' ? 'calendar' : 'type');
   function eventColors(e) {
     const cal = calOf(e);
-    if (cal && cal.holiday) return TYPE_COLORS.holiday;
+    if (e.holidayKind) return TYPE_COLORS[e.holidayKind];
     if (colorMode() === 'calendar') return colorsFor(cal);
     return e.allDay ? TYPE_COLORS.allDay : TYPE_COLORS.timed;
   }
@@ -153,7 +156,7 @@
   function renderHeader() {
     $('monthTitle').textContent = `${state.viewY}년 ${state.viewM + 1}월`;
     const t = state.today;
-    const n = eventsOn(t).filter((e) => !(calOf(e) && calOf(e).holiday)).length;
+    const n = eventsOn(t).filter((e) => !e.holidayKind).length;
     $('todayLine').textContent = `오늘은 ${t.getDate()}일 ${WD[t.getDay()]}요일 · ${n ? `일정 ${n}개` : '일정 없음'}`;
   }
 
@@ -225,7 +228,8 @@
       if (date.getMonth() !== state.viewM) cell.classList.add('out');
       if (dow === 0) cell.classList.add('sun');
       if (dow === 6) cell.classList.add('sat');
-      if (list.some((e) => calOf(e) && calOf(e).holiday)) cell.classList.add('holiday');
+      const dayKind = window.Holidays.dayKind(list);
+      if (dayKind) cell.classList.add(dayKind);
       if (same(date, state.today)) cell.classList.add('today');
       if (same(date, state.selected)) cell.classList.add('selected');
       cell.tabIndex = 0;
@@ -457,6 +461,7 @@
       if (seq !== state.loadSeq) return;
       const pending = state.events.filter((e) => e.pending);
       state.calendars = data.calendars;
+      for (const e of data.events) e.holidayKind = window.Holidays.kind(e, calOf(e));
       state.events = data.events.concat(pending);
       state.updatedAt = data.updatedAt;
       state.loadedRange = range;
@@ -729,7 +734,7 @@
     $('editHeading').textContent = e.readOnly ? '일정 보기' : '일정 수정';
     const tag = $('editCal');
     const dot = el('span', 'dot');
-    dot.style.background = colorsFor(cal).dot;
+    dot.style.background = e.holidayKind ? eventColors(e).dot : colorsFor(cal).dot;
     tag.replaceChildren(dot, document.createTextNode(cal ? cal.name : ''));
     $('editTitle').value = e.title;
     $('editAllDay').checked = e.allDay;

@@ -21,6 +21,7 @@
   --accent: #7fb2ff;
   --accent-ink: #0d131d;
   --sun: #ff9d9d;
+  --observance: #82e5ae;
   --sat: #9cc3ff;
   --danger: #ff9d9d;
   --panel-alpha: 0.76; /* 패널 바탕의 진하기. 설정에서 바꾼다 */
@@ -180,8 +181,9 @@ body[data-side='left'] .panel { border-left: 0; border-right: 1px solid rgba(255
   pointer-events: none;
 }
 .num { font-size: 13px; font-weight: 500; line-height: 20px; padding: 0 4px; color: var(--fg); flex-shrink: 0; align-self: flex-start; }
-.cell.sun .num, .cell.holiday .num { color: var(--sun); }
 .cell.sat .num { color: var(--sat); }
+.cell.sun .num, .cell.holiday .num { color: var(--sun); }
+.cell.observance .num { color: var(--observance); }
 .cell.out .num { color: var(--out); }
 .cell.today .num {
   min-width: 24px;
@@ -193,6 +195,8 @@ body[data-side='left'] .panel { border-left: 0; border-right: 1px solid rgba(255
   font-weight: 700;
   text-align: center;
 }
+.cell.today.holiday .num { background: var(--sun); }
+.cell.today.observance .num { background: var(--observance); }
 .chip {
   display: flex;
   flex-direction: column;
