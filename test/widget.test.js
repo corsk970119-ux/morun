@@ -28,7 +28,7 @@ if (!process.versions.electron) {
 }
 
 async function checkWidget() {
-  const { BrowserWindow, ipcMain } = require('electron');
+  const { BrowserWindow, ipcMain, screen } = require('electron');
   const now = new Date();
   const first = new Date(now.getFullYear(), now.getMonth(), 1);
   const monday = 1 + (8 - first.getDay()) % 7;
@@ -64,12 +64,19 @@ async function checkWidget() {
     connected: true, settings: { side: 'right', opacity: 0.76, colorBy: 'type' },
   } }));
   ipcMain.handle('cal:load', () => ({ ok: true, data: { events, calendars, updatedAt: Date.now() } }));
+  // Windows는 화면보다 큰 창의 높이를 제한한다. 작은 시험 화면에서도 실제 앱처럼
+  // 창과 배율을 함께 맞춰 CSS 기준 640×1032에서 확인한다 (두 변 모두 8의 배수).
+  const area = screen.getPrimaryDisplay().workArea;
+  const scale = Math.min(8, Math.floor(area.width / 80), Math.floor(area.height / 129)) / 8;
   const win = new BrowserWindow({
-    show: false, frame: false, width: 640, height: 1032, useContentSize: true,
+    show: false, frame: false, width: 640 * scale, height: 1032 * scale, useContentSize: true,
     webPreferences: { preload: path.join(__dirname, '../src/main/preload.js'), backgroundThrottling: false },
   });
   await Promise.all([win.loadFile(path.join(__dirname, '../src/renderer/index.html')), ready]);
+  win.webContents.setZoomFactor(scale);
   const result = await win.webContents.executeJavaScript(`(${inspectCalendar.toString()})()`);
+  console.log('Calendar layout', { area, scale, viewport: result.viewport, cellHeight: result.cellHeight });
+  assert.deepEqual(result.viewport, [640, 1032]);
   assert.ok([28, 35, 42].includes(result.cells));
   assert.deepEqual(result.spans, [3, 2, 2]);
   assert.equal(result.rangeAligned, true);
@@ -87,7 +94,10 @@ async function checkWidget() {
   assert.equal(result.hasUpdate, true);
 }
 
-function inspectCalendar() {
+async function inspectCalendar() {
+  await document.fonts.ready;
+  // 크기 변경 알림과 다음 프레임의 재배치가 끝난 뒤 측정한다.
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const $ = (s) => document.querySelector(s);
   const all = (s) => Array.from(document.querySelectorAll(s));
   const five = $('.cell[aria-label$="일정 5개"]');
@@ -95,6 +105,8 @@ function inspectCalendar() {
   const more = eleven.querySelector('.more');
   const top = $('.range').getBoundingClientRect().top;
   const result = {
+    viewport: [innerWidth, innerHeight],
+    cellHeight: five.clientHeight,
     cells: all('.cell').length,
     spans: all('.range').map(b => Math.round(b.offsetWidth / b.parentNode.offsetWidth)),
     rangeAligned: all('.range-space').slice(0, 2).every(b => b.getBoundingClientRect().top === top),

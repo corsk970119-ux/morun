@@ -449,10 +449,11 @@
   function renderAll() {
     indexEvents();
     renderHeader();
-    renderGrid();
     renderDay();
     renderFooter();
     renderQuick();
+    // 로딩 안내와 입력 미리보기가 차지하는 높이까지 반영해서 칸을 잰다.
+    renderGrid();
   }
 
   // ── 달 이동 · 날짜 선택 ──────────────────────────────
