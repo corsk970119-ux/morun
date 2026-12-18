@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 
 if (!process.versions.electron) {
   const test = require('node:test');
-  test('투명 월간 달력에서 연속 일정, 휴일 색, +N, 한 줄 입력을 확인한다', { skip: process.platform !== 'win32' }, () => {
+  test('투명 월간 달력에서 하루 5개 일정, 연속 일정, 휴일 색, +N, 한 줄 입력을 확인한다', { skip: process.platform !== 'win32' }, () => {
     const { spawnSync } = require('node:child_process');
     const fs = require('node:fs');
     const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'calendar-test-'));
@@ -47,11 +47,15 @@ async function checkWidget() {
     { id: 'green', calendarId: 'holidays', title: '기념일', description: '기념일', allDay: true, start: ymd(3), end: ymd(4) },
     { id: 'red', calendarId: 'holidays', title: '공휴일', description: '공휴일', allDay: true, start: ymd(4), end: ymd(5) },
   ];
-  for (let i = 0; i < 11; i++) {
-    const start = date(10);
-    start.setHours(8 + i, 30);
-    events.push({ id: 'meeting' + i, calendarId: 'work', title: '회의 ' + i,
-      start: start.toISOString(), end: new Date(start.getTime() + 1800000).toISOString() });
+  const titles = ['팀 회의', '병원 예약', '점심 약속', '도면 검토', '저녁 모임'];
+  for (const [offset, count] of [[1, 3], [10, 11], [11, 5]]) {
+    for (let i = 0; i < count; i++) {
+      const start = date(offset);
+      start.setHours(8 + i, 30);
+      events.push({ id: 'meeting' + offset + '-' + i, calendarId: 'work',
+        title: offset === 11 ? titles[i] : '회의 ' + i,
+        start: start.toISOString(), end: new Date(start.getTime() + 1800000).toISOString() });
+    }
   }
   const ready = new Promise((resolve, reject) => {
     ipcMain.once('app:ready', (_, info) => info.error ? reject(new Error(info.error)) : resolve());
@@ -68,6 +72,12 @@ async function checkWidget() {
   const result = await win.webContents.executeJavaScript(`(${inspectCalendar.toString()})()`);
   assert.ok([28, 35, 42].includes(result.cells));
   assert.deepEqual(result.spans, [3, 2, 2]);
+  assert.equal(result.rangeAligned, true);
+  assert.deepEqual(result.titles, titles);
+  assert.deepEqual(result.times, ['08:30', '09:30', '10:30', '11:30', '12:30']);
+  assert.equal(result.clipped, false);
+  assert.equal(result.visible + result.hidden, 11);
+  assert.match(result.moreTitle, /18:30.*회의 10/);
   assert.equal(result.overflow, false);
   assert.equal(result.transparent, true);
   assert.equal(result.green, 'rgb(148, 246, 197)');
@@ -80,16 +90,28 @@ async function checkWidget() {
 function inspectCalendar() {
   const $ = (s) => document.querySelector(s);
   const all = (s) => Array.from(document.querySelectorAll(s));
+  const five = $('.cell[aria-label$="일정 5개"]');
+  const eleven = $('.cell[aria-label$="일정 11개"]');
+  const more = eleven.querySelector('.more');
+  const top = $('.range').getBoundingClientRect().top;
   const result = {
     cells: all('.cell').length,
     spans: all('.range').map(b => Math.round(b.offsetWidth / b.parentNode.offsetWidth)),
+    rangeAligned: all('.range-space').slice(0, 2).every(b => b.getBoundingClientRect().top === top),
+    titles: Array.from(five.querySelectorAll('.chip-title'), t => t.textContent),
+    times: Array.from(five.querySelectorAll('.chip-time'), t => t.textContent),
+    clipped: Array.from(five.querySelectorAll('.chip-title, .chip-time')).some(t =>
+      t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1),
+    visible: eleven.querySelectorAll('.chip').length,
+    hidden: Number(more.textContent.slice(1)),
+    moreTitle: more.title,
     overflow: all('.cell').some(c => c.scrollHeight > c.clientHeight + 1),
     transparent: getComputedStyle($('.chip')).backgroundColor === 'rgba(0, 0, 0, 0)' &&
       getComputedStyle($('.cell')).borderRightWidth === '0px',
     green: getComputedStyle($('.chip.observance')).color,
     red: getComputedStyle($('.chip.holiday')).color,
   };
-  $('.more').click();
+  more.click();
   result.dayRows = all('.day-row').length;
   $('#dayClose').click();
   $('#quickInput').value = '오늘 오후 5시 병원';

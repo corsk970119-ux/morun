@@ -142,14 +142,18 @@ body:has(.overlay:not([hidden])) .win-ctrl {
 .weekdays .sat { color: var(--sat); }
 .grid { flex: 1; min-height: 0; margin-top: 10px; overflow: hidden; }
 .cell {
+  --default-gap: 5px;
+  --gap: var(--default-gap);
+  --date-size: 38px;
+  --top: 6px;
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 5px;
+  gap: var(--gap);
   min-width: 0;
   min-height: 0;
-  padding-top: 6px;
+  padding-top: var(--top);
   text-align: center;
   cursor: pointer;
 }
@@ -158,8 +162,8 @@ body:has(.overlay:not([hidden])) .win-ctrl {
   place-items: center;
   align-self: center;
   flex: none;
-  width: 38px;
-  height: 38px;
+  width: var(--date-size);
+  height: var(--date-size);
   margin-bottom: 2px;
   border-radius: 50%;
   font-size: 22px;
@@ -216,7 +220,7 @@ body:has(.overlay:not([hidden])) .win-ctrl {
 .chip-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   width: 100%;
   padding: 0 3px;
   font-size: 14px;
@@ -232,6 +236,7 @@ body:has(.overlay:not([hidden])) .win-ctrl {
 .chip.all-day { color: #ffd199; }
 .chip.pending { opacity: .6; }
 .chip.range, .chip.range-space {
+  margin-top: calc(var(--default-gap) - var(--gap));
   flex-direction: row;
   height: 20px;
 }
@@ -257,11 +262,49 @@ body:has(.overlay:not([hidden])) .win-ctrl {
   background: currentColor;
   opacity: .72;
 }
-.more { align-self: center; font-size: 13px; font-weight: 600; line-height: 18px; padding: 0 7px; color: #dce7fa; }
-.grid[data-weeks="6"] .cell { padding-top: 3px; gap: 3px; }
-.grid[data-weeks="6"] .num { width: 33px; height: 33px; font-size: 20px; }
+.date-group { display: flex; align-items: center; flex: none; }
+.date-group::before { content: ''; flex: 1; }
+.more {
+  flex: 1;
+  min-width: min-content;
+  height: var(--date-size);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: -.4px;
+  color: #dce7fa;
+}
+.grid[data-weeks="6"] .cell { --top: 3px; --default-gap: 3px; --date-size: 33px; }
+.grid[data-weeks="6"] .num { font-size: 20px; }
 .grid[data-weeks="6"] .chip-time { line-height: 15px; }
 .grid[data-weeks="6"] .chip-title { line-height: 17px; }
+
+/* 일정이 많은 날짜만 간격을 줄이고, 그래도 부족하면 시각과 제목을 나란히 놓는다. */
+.cell[data-density] { --gap: 1px; }
+.grid .cell[data-density] .chip-time { font-size: 12px; line-height: 13px; }
+.grid .cell[data-density] .chip-title { font-size: 12.5px; line-height: 15px; }
+.cell[data-density="inline"] .num { margin-bottom: 0; }
+.cell[data-density="inline"] .chip:is(.range, .range-space) { margin-top: calc(var(--default-gap) - var(--gap) + 2px); }
+.cell[data-density="inline"] .chip:not(.range, .range-space) {
+  flex-direction: row;
+  align-items: flex-start;
+  padding: 0 2px;
+  gap: 3px;
+}
+.cell[data-density="inline"] .chip .chip-time {
+  flex: none;
+  font-size: 10.5px;
+  line-height: 14px;
+  letter-spacing: -.45px;
+}
+.cell[data-density="inline"] .chip:not(.range, .range-space) .chip-title {
+  min-width: 0;
+  padding: 0;
+  font-size: 11px;
+  line-height: 14px;
+  -webkit-line-clamp: 1;
+  word-break: normal;
+}
+.cell[data-density="inline"] .chip-time + .chip-title { text-align: left; }
 
 /* ── 하루 일정 창 ───────────────────────────────────── */
 .day-list { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; }

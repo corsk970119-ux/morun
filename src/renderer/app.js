@@ -189,8 +189,6 @@
     return `${hm(s)} – ${hm(en)}`;
   }
 
-  const MAX_CHIPS = 8; // 한 칸에 그려 보는 일정 수의 상한 (넘치면 어차피 "+N"으로 접힌다)
-
   function chipFor(e, date) {
     const c = eventColors(e);
     const chip = el('button', 'chip');
@@ -200,7 +198,7 @@
     else if (colorMode() === 'calendar') chip.style.setProperty('--calendar-ink', c.dot);
     else if (e.allDay) chip.classList.add('all-day');
     if (e.pending) chip.classList.add('pending');
-    // 시간이 정해진 일정은 시작 시간을 제목 위에 적는다 (이틀 이상 걸친 일정은 첫날에만)
+    // 시작 시각은 첫날만 표시한다. 칸 높이에 따라 제목 위나 옆에 놓는다.
     const startsHere = !e.allDay && same(evStart(e), date);
     if (startsHere) chip.appendChild(el('span', 'chip-time', shortTime(evStart(e))));
     chip.appendChild(el('span', 'chip-title', e.title));
@@ -243,11 +241,67 @@
     }
   }
 
+  function fitSchedules(cells) {
+    // 높이가 모자라는 칸만 한 단계씩 줄인다. 매 단계에서 측정을 마친 뒤 스타일을 바꾼다.
+    let busy = cells.filter(({ chips }) => chips.length);
+    for (const density of ['snug', 'inline']) {
+      busy = busy.filter(({ cell }) => cell.scrollHeight > cell.clientHeight);
+      if (!busy.length) return;
+      for (const { cell } of busy) cell.dataset.density = density;
+    }
+
+    // 먼저 일정마다 한 줄을 확보하고, 남는 줄은 긴 제목에 한 줄씩 나눠 준다.
+    const measured = busy.map(({ cell, chips, date }) => {
+      const bottom = cell.getBoundingClientRect().bottom + 0.5;
+      let count = chips.length;
+      while (count && chips[count - 1].getBoundingClientRect().bottom > bottom) count--;
+      const wraps = [];
+      if (count && count === chips.length) {
+        let spare = bottom - chips[count - 1].getBoundingClientRect().bottom;
+        for (const title of cell.querySelectorAll('.chip:not(.range, .range-space) .chip-title')) {
+          const height = title.getBoundingClientRect().height;
+          if (height && height <= spare && title.scrollHeight > title.clientHeight) {
+            wraps.push({ title, height, lines: 1, needed: Math.round(title.scrollHeight / title.clientHeight) });
+          }
+        }
+        for (let line = 2; wraps.some(w => w.needed >= line && w.height <= spare); line++) {
+          for (const w of wraps) {
+            if (w.needed < line || w.height > spare) continue;
+            w.lines++;
+            spare -= w.height;
+          }
+        }
+      }
+      return { cell, chips, date, count, wraps };
+    });
+    for (const { cell, chips, date, count, wraps } of measured) {
+      for (const { title, lines } of wraps) title.style.webkitLineClamp = String(lines);
+      const list = eventsOn(date);
+      const hidden = list.length - count;
+      if (!hidden) continue;
+      for (const chip of chips.slice(count)) chip.remove();
+      const more = el('button', 'more', `+${hidden}`);
+      more.type = 'button';
+      more.title = list.slice(count).map(e => `${timeTextOn(e, date)} · ${e.title}`).join('\n');
+      more.setAttribute('aria-label', `${date.getMonth() + 1}월 ${date.getDate()}일 일정 ${hidden}개 더 보기`);
+      more.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openDay(date);
+      });
+      // +N은 날짜 옆에 둬서 일정 한 줄을 더 쓸 수 있다.
+      const header = el('div', 'date-group');
+      header.append(cell.querySelector('.num'), more);
+      cell.prepend(header);
+    }
+  }
+
   function renderGrid() {
     const grid = $('grid');
     const { start, weeks } = gridRange();
     grid.dataset.weeks = String(weeks);
     grid.style.gridTemplateRows = `repeat(${weeks}, minmax(0, 1fr))`;
+    // 가장 작은 한 줄(14px)보다 넉넉하게 준비하되 수백 개의 버튼을 만들지 않는다.
+    const limit = Math.ceil(grid.clientHeight / weeks / 12) + 1;
     const frag = document.createDocumentFragment();
     const cells = [];
 
@@ -271,9 +325,9 @@
       );
       cell.appendChild(el('span', 'num', String(date.getDate())));
 
-      const chips = list.slice(0, MAX_CHIPS).map((e) => chipFor(e, date));
+      const chips = list.slice(0, limit).map((e) => chipFor(e, date));
       for (const chip of chips) cell.appendChild(chip);
-      cells.push({ cell, date, chips, event: list[0], total: list.length });
+      cells.push({ cell, date, chips, event: list[0] });
 
       cell.addEventListener('click', () => selectDate(date));
       cell.addEventListener('dblclick', () => $('quickInput').focus());
@@ -289,31 +343,7 @@
     joinRanges(cells);
     grid.replaceChildren(frag);
 
-    // 칸에 다 안 들어가는 일정은 뒤에서부터 빼고 "+N"으로 접는다. "+N"을 누르면 그날 일정이 모두 나온다.
-    for (const { cell, date, chips, total } of cells) {
-      if (!total || !cell.clientHeight) continue; // 창이 안 보일 때는 재지 않는다
-      let more = null;
-      const setMore = () => {
-        const hidden = total - chips.length;
-        if (!hidden) return;
-        if (!more) {
-          more = el('button', 'more');
-          more.type = 'button';
-          more.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            openDay(date);
-          });
-          cell.appendChild(more);
-        }
-        more.textContent = `+${hidden}`;
-        more.setAttribute('aria-label', `${date.getMonth() + 1}월 ${date.getDate()}일 일정 ${hidden}개 더 보기`);
-      };
-      setMore();
-      while (chips.length && cell.scrollHeight > cell.clientHeight) {
-        chips.pop().remove();
-        setMore();
-      }
-    }
+    if (grid.clientHeight) fitSchedules(cells);
   }
 
   // ── 하루 일정 창 ("+N"을 눌렀을 때) ─────────────────
